@@ -24,3 +24,28 @@ func TestLCS3(t *testing.T) {
 		}
 	}
 }
+
+// Known optimal |X| values, checked against a brute-force search.
+var lcubsCases = []struct {
+	s    string
+	want int
+}{
+	{"", 0},
+	{"a", 0},
+	{"abc", 0},
+	{"aaa", 1},
+	{"abab", 0},
+	{"ababab", 2},
+	{"aaaaaaa", 2},
+	{"abcabcabc", 3},
+	{"aabbaabbaabb", 4},
+	{"atcgtatgcatgca", 3}, // handout example: atg·atg·atg
+}
+
+func TestLCubS(t *testing.T) {
+	for _, tc := range lcubsCases {
+		if got, _, _ := lcubs(tc.s); got != tc.want {
+			t.Errorf("lcubs(%q) = %d, want %d", tc.s, got, tc.want)
+		}
+	}
+}
