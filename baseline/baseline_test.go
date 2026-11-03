@@ -1,6 +1,9 @@
 package main
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 // Hand-checked LCS3 cases.
 func TestLCS3(t *testing.T) {
@@ -49,3 +52,29 @@ func TestLCubS(t *testing.T) {
 		}
 	}
 }
+
+// isSubsequence reports whether t can be obtained from s by deleting characters.
+func isSubsequence(t, s string) bool {
+	p := 0
+	for i := 0; i < len(s) && p < len(t); i++ {
+		if s[i] == t[p] {
+			p++
+		}
+	}
+	return p == len(t)
+}
+
+// The reconstructed X must have the optimal length, and X·X·X must
+// really be a subsequence of s.
+func TestSolveReconstruction(t *testing.T) {
+	for _, tc := range lcubsCases {
+		x, _, _ := solve(tc.s)
+		if len(x) != tc.want {
+			t.Errorf("solve(%q): |X| = %d, want %d", tc.s, len(x), tc.want)
+		}
+		if cube := strings.Repeat(x, 3); !isSubsequence(cube, tc.s) {
+			t.Errorf("solve(%q): %q is not a subsequence", tc.s, cube)
+		}
+	}
+}
+

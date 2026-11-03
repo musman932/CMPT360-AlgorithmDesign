@@ -49,6 +49,71 @@ func lcs3Len(a, b, c string) int {
 	return L[n1][n2][n3]
 }
 
+// lcs3Table fills and returns the full LCS3 table for a, b and c,
+// using the same recurrence as lcs3Len.
+func lcs3Table(a, b, c string) [][][]int {
+	n1, n2, n3 := len(a), len(b), len(c)
+
+	L := make([][][]int, n1+1)
+	for i := range L {
+		L[i] = make([][]int, n2+1)
+		for j := range L[i] {
+			L[i][j] = make([]int, n3+1)
+		}
+	}
+
+	for i := 1; i <= n1; i++ {
+		for j := 1; j <= n2; j++ {
+			for k := 1; k <= n3; k++ {
+				if a[i-1] == b[j-1] && b[j-1] == c[k-1] {
+					L[i][j][k] = L[i-1][j-1][k-1] + 1
+				} else {
+					L[i][j][k] = max(L[i-1][j][k], L[i][j-1][k], L[i][j][k-1])
+				}
+			}
+		}
+	}
+	return L
+}
+
+// traceback walks the LCS3 table back from L[|a|][|b|][|c|] and
+// returns one longest common subsequence of a, b and c.
+func traceback(L [][][]int, a, b, c string) string {
+	i, j, k := len(a), len(b), len(c)
+	out := make([]byte, L[i][j][k])
+	pos := len(out) - 1
+
+	for i > 0 && j > 0 && k > 0 {
+		switch {
+		case a[i-1] == b[j-1] && b[j-1] == c[k-1]:
+			// A matching triple: this character ends the LCS.
+			out[pos] = a[i-1]
+			pos--
+			i, j, k = i-1, j-1, k-1
+		case L[i-1][j][k] == L[i][j][k]:
+			i--
+		case L[i][j-1][k] == L[i][j][k]:
+			j--
+		default:
+			k--
+		}
+	}
+	return string(out)
+}
+
+// solve returns a longest block X (so X·X·X is a longest cubic
+// subsequence of s) and the cut pair (i, j) it was found at.
+// Lengths are found for every cut with lcs3Len; the full table is
+// built only once, for the best cut, to recover X.
+func solve(s string) (x string, i, j int) {
+	best, i, j := lcubs(s)
+	if best == 0 {
+		return "", i, j
+	}
+	a, b, c := s[:i], s[i:j], s[j:]
+	return traceback(lcs3Table(a, b, c), a, b, c), i, j
+}
+
 // lcubs returns |X| for a longest cubic subsequence X·X·X of s,
 // together with the cut pair (i, j) that achieves it.
 func lcubs(s string) (best, bestI, bestJ int) {
@@ -75,9 +140,10 @@ func readInput() string {
 
 func main() {
 	s := readInput()
-	x, i, j := lcubs(s)
+	x, i, j := solve(s)
 	fmt.Printf("input:  %s (n=%d)\n", s, len(s))
-	fmt.Printf("cuts:   i=%d, j=%d\n", i, j)
-	fmt.Printf("|X| = %d, cube length = %d\n", x, 3*x)
+	fmt.Printf("cuts:   i=%d, j=%d  ->  %q | %q | %q\n", i, j, s[:i], s[i:j], s[j:])
+	fmt.Printf("X:      %q (|X| = %d)\n", x, len(x))
+	fmt.Printf("cube:   %s (length %d)\n", strings.Join([]string{x, x, x}, "·"), 3*len(x))
 }
 
