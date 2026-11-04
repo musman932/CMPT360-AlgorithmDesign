@@ -1,6 +1,7 @@
 package main
 
 import (
+	"math/rand"
 	"strings"
 	"testing"
 )
@@ -76,5 +77,61 @@ func TestSolveReconstruction(t *testing.T) {
 			t.Errorf("solve(%q): %q is not a subsequence", tc.s, cube)
 		}
 	}
+}
+
+// bruteLCubS returns the optimal |X| by checking every subsequence of s
+// (2^n of them). Only usable for small n; used to validate the baseline.
+func bruteLCubS(s string) int {
+	n := len(s)
+	best := 0
+	buf := make([]byte, 0, n)
+	for mask := 0; mask < 1<<n; mask++ {
+		buf = buf[:0]
+		for i := 0; i < n; i++ {
+			if mask&(1<<i) != 0 {
+				buf = append(buf, s[i])
+			}
+		}
+		m := len(buf)
+		if m%3 != 0 || m/3 <= best {
+			continue
+		}
+		k := m / 3
+		x := string(buf[:k])
+		if string(buf[k:2*k]) == x && string(buf[2*k:]) == x {
+			best = k
+		}
+	}
+	return best
+}
+
+// randomString returns a string of length n over the first sigma letters.
+func randomString(rng *rand.Rand, n, sigma int) string {
+	b := make([]byte, n)
+	for i := range b {
+		b[i] = byte('a' + rng.Intn(sigma))
+	}
+	return string(b)
+}
+
+// Compare the baseline against brute force on many random small strings.
+func TestAgainstBrute(t *testing.T) {
+	rng := rand.New(rand.NewSource(360))
+	const trials = 300
+	for trial := 0; trial < trials; trial++ {
+		n := rng.Intn(15)        // 0..14
+		sigma := 2 + rng.Intn(2) // 2 or 3
+		s := randomString(rng, n, sigma)
+
+		want := bruteLCubS(s)
+		x, _, _ := solve(s)
+		if len(x) != want {
+			t.Fatalf("s=%q: baseline |X|=%d, brute force |X|=%d", s, len(x), want)
+		}
+		if !isSubsequence(strings.Repeat(x, 3), s) {
+			t.Fatalf("s=%q: reconstructed %q·%q·%q is not a subsequence", s, x, x, x)
+		}
+	}
+	t.Logf("baseline matched brute force on %d random strings (n <= 14)", trials)
 }
 
