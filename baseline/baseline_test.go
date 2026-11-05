@@ -135,3 +135,18 @@ func TestAgainstBrute(t *testing.T) {
 	t.Logf("baseline matched brute force on %d random strings (n <= 14)", trials)
 }
 
+// The memory-saving lcs3Len (two layers) must agree with the full
+// 3D table on random inputs, including empty strings.
+func TestRollingMatchesFullTable(t *testing.T) {
+	rng := rand.New(rand.NewSource(9))
+	for trial := 0; trial < 500; trial++ {
+		a := randomString(rng, rng.Intn(12), 3)
+		b := randomString(rng, rng.Intn(12), 3)
+		c := randomString(rng, rng.Intn(12), 3)
+		want := lcs3Table(a, b, c)[len(a)][len(b)][len(c)]
+		if got := lcs3Len(a, b, c); got != want {
+			t.Fatalf("lcs3Len(%q, %q, %q) = %d, full table says %d", a, b, c, got, want)
+		}
+	}
+}
+

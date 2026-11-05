@@ -6,6 +6,8 @@
 // common subsequence of the three pieces (LCS3).
 //
 // Time: O(n^5). The cut loop is O(n^2) and each LCS3 call is O(n^3).
+// Space: O(n^2) for the length computation, plus one O(n^3) table to
+// recover X for the best cut.
 package main
 
 import (
@@ -23,30 +25,32 @@ import (
 //	           = L[i-1][j-1][k-1] + 1                  if a[i-1] == b[j-1] == c[k-1]
 //	           = max(L[i-1][j][k], L[i][j-1][k], L[i][j][k-1])   otherwise
 //
-// Time and space: O(|a| * |b| * |c|).
+// Layer i of the table only depends on layer i-1, so we keep just two
+// 2D layers (prev = L[i-1], cur = L[i]), each stored as a flat slice
+// indexed by j*(n3+1) + k.
+//
+// Time: O(|a| * |b| * |c|). Space: O(|b| * |c|).
 func lcs3Len(a, b, c string) int {
 	n1, n2, n3 := len(a), len(b), len(c)
+	w := n3 + 1 // row width of a layer
 
-	L := make([][][]int, n1+1)
-	for i := range L {
-		L[i] = make([][]int, n2+1)
-		for j := range L[i] {
-			L[i][j] = make([]int, n3+1)
-		}
-	}
+	prev := make([]int, (n2+1)*w)
+	cur := make([]int, (n2+1)*w)
 
 	for i := 1; i <= n1; i++ {
 		for j := 1; j <= n2; j++ {
 			for k := 1; k <= n3; k++ {
 				if a[i-1] == b[j-1] && b[j-1] == c[k-1] {
-					L[i][j][k] = L[i-1][j-1][k-1] + 1
+					cur[j*w+k] = prev[(j-1)*w+k-1] + 1
 				} else {
-					L[i][j][k] = max(L[i-1][j][k], L[i][j-1][k], L[i][j][k-1])
+					cur[j*w+k] = max(prev[j*w+k], cur[(j-1)*w+k], cur[j*w+k-1])
 				}
 			}
 		}
+		prev, cur = cur, prev
 	}
-	return L[n1][n2][n3]
+	// After the last swap, prev holds layer n1.
+	return prev[n2*w+n3]
 }
 
 // lcs3Table fills and returns the full LCS3 table for a, b and c,
