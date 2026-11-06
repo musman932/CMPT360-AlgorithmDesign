@@ -91,8 +91,16 @@ def exp_smoke(exe, algo, seeds):
     return run_grid(exe, algo, "smoke", configs, seeds)
 
 
+def exp_n(exe, algo, seeds):
+    """Experiment 1: how runtime grows with n (expect slope ~5 on log-log)."""
+    sizes = [10, 20, 30, 40, 60, 80, 100, 120, 150, 180, 210]
+    configs = [{"type": "random", "n": n, "sigma": 4, "k": None} for n in sizes]
+    return run_grid(exe, algo, "n", configs, seeds)
+
+
 EXPERIMENTS = {
     "smoke": exp_smoke,
+    "n": exp_n,
 }
 
 
