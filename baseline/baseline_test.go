@@ -150,3 +150,14 @@ func TestRollingMatchesFullTable(t *testing.T) {
 	}
 }
 
+// dpCells(n) must equal the closed form C(n+2, 5) used in the report.
+func TestDPCellsClosedForm(t *testing.T) {
+	for n := 0; n <= 60; n++ {
+		m := int64(n + 2)
+		want := m * (m - 1) * (m - 2) * (m - 3) * (m - 4) / 120
+		if got := dpCells(n); got != want {
+			t.Fatalf("dpCells(%d) = %d, want C(%d,5) = %d", n, got, n+2, want)
+		}
+	}
+}
+

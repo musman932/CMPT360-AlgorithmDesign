@@ -12,9 +12,12 @@ package main
 
 import (
 	"bufio"
+	"flag"
 	"fmt"
 	"os"
+	"runtime"
 	"strings"
+	"time"
 )
 
 // lcs3Len returns the length of the longest common subsequence of a, b and c.
@@ -132,22 +135,52 @@ func lcubs(s string) (best, bestI, bestJ int) {
 	return best, bestI, bestJ
 }
 
-// readInput takes the string from the first argument, or from the
-// first line of stdin if no argument is given.
+// dpCells returns how many times the innermost LCS3 loop body runs
+// over all cut pairs: the sum of |A|*|B|*|C| over 0 <= i <= j <= n.
+// This equals C(n+2, 5), roughly n^5 / 120.
+func dpCells(n int) int64 {
+	var total int64
+	for i := 0; i <= n; i++ {
+		for j := i; j <= n; j++ {
+			total += int64(i) * int64(j-i) * int64(n-j)
+		}
+	}
+	return total
+}
+
+// readInput takes the string from the first non-flag argument, or
+// from the first line of stdin if there is none.
 func readInput() string {
-	if len(os.Args) > 1 {
-		return os.Args[1]
+	if flag.NArg() > 0 {
+		return flag.Arg(0)
 	}
 	line, _ := bufio.NewReader(os.Stdin).ReadString('\n')
 	return strings.TrimSpace(line)
 }
 
 func main() {
+	csv := flag.Bool("csv", false, "print one CSV row: n,x_len,time_ms,dp_cells,heap_mb")
+	flag.Parse()
 	s := readInput()
+
+	start := time.Now()
 	x, i, j := solve(s)
+	elapsed := time.Since(start)
+
+	if *csv {
+		// HeapSys never shrinks, so it is a good proxy for peak heap use.
+		var m runtime.MemStats
+		runtime.ReadMemStats(&m)
+		fmt.Printf("%d,%d,%.3f,%d,%.2f\n", len(s), len(x),
+			float64(elapsed.Microseconds())/1000, dpCells(len(s)),
+			float64(m.HeapSys)/(1<<20))
+		return
+	}
+
 	fmt.Printf("input:  %s (n=%d)\n", s, len(s))
 	fmt.Printf("cuts:   i=%d, j=%d  ->  %q | %q | %q\n", i, j, s[:i], s[i:j], s[j:])
 	fmt.Printf("X:      %q (|X| = %d)\n", x, len(x))
 	fmt.Printf("cube:   %s (length %d)\n", strings.Join([]string{x, x, x}, "·"), 3*len(x))
+	fmt.Printf("time:   %v\n", elapsed)
 }
 
