@@ -106,10 +106,21 @@ def exp_sigma(exe, algo, seeds):
     return run_grid(exe, algo, "sigma", configs, seeds)
 
 
+def exp_planted(exe, algo, seeds):
+    """Experiment 3: random strings vs strings containing a planted cube X·X·X
+    with |X| = k. k = n/3 means the whole string is an exact cube."""
+    n, sigma = 120, 4
+    configs = [{"type": "random", "n": n, "sigma": sigma, "k": None}]
+    configs += [{"type": "planted", "n": n, "sigma": sigma, "k": k}
+                for k in (n // 12, n // 6, n // 4, n // 3)]
+    return run_grid(exe, algo, "planted", configs, seeds)
+
+
 EXPERIMENTS = {
     "smoke": exp_smoke,
     "n": exp_n,
     "sigma": exp_sigma,
+    "planted": exp_planted,
 }
 
 

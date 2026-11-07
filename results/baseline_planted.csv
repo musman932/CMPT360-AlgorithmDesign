@@ -1,0 +1,16 @@
+algo,experiment,type,n,sigma,k,seed,x_len,time_ms,dp_cells,heap_mb
+baseline,planted,random,120,4,,1,22,729.437,207288004,7.66
+baseline,planted,random,120,4,,2,17,741.365,207288004,7.69
+baseline,planted,random,120,4,,3,19,660.008,207288004,7.66
+baseline,planted,planted,120,4,10,1,22,702.441,207288004,7.72
+baseline,planted,planted,120,4,10,2,20,711.404,207288004,7.69
+baseline,planted,planted,120,4,10,3,20,647.252,207288004,7.69
+baseline,planted,planted,120,4,20,1,24,652.701,207288004,7.66
+baseline,planted,planted,120,4,20,2,22,646.858,207288004,7.69
+baseline,planted,planted,120,4,20,3,23,648.823,207288004,7.69
+baseline,planted,planted,120,4,30,1,30,644.428,207288004,7.66
+baseline,planted,planted,120,4,30,2,30,687.051,207288004,7.66
+baseline,planted,planted,120,4,30,3,30,678.165,207288004,7.66
+baseline,planted,planted,120,4,40,1,40,648.886,207288004,7.69
+baseline,planted,planted,120,4,40,2,40,645.739,207288004,7.69
+baseline,planted,planted,120,4,40,3,40,659.216,207288004,7.69
