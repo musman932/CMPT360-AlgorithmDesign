@@ -98,9 +98,18 @@ def exp_n(exe, algo, seeds):
     return run_grid(exe, algo, "n", configs, seeds)
 
 
+def exp_sigma(exe, algo, seeds):
+    """Experiment 2: fixed n, vary alphabet size. The baseline does the same
+    O(n^5) work for every sigma, while the answer |X| shrinks as sigma grows."""
+    configs = [{"type": "random", "n": 120, "sigma": sg, "k": None}
+               for sg in (2, 4, 8, 16, 26)]
+    return run_grid(exe, algo, "sigma", configs, seeds)
+
+
 EXPERIMENTS = {
     "smoke": exp_smoke,
     "n": exp_n,
+    "sigma": exp_sigma,
 }
 
 
