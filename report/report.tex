@@ -1,0 +1,174 @@
+% ======================================================================
+%  Baseline section + baseline part of the Experimental Evaluation
+%  Needs in the preamble:  \usepackage{amsmath,amssymb,amsthm,graphicx,booktabs}
+%  and (once)              \newtheorem{lemma}{Lemma}
+%
+%  All measured numbers are in the macros below. Replace them with the
+%  values from YOUR results/*.csv and results/baseline_limits.md.
+% ======================================================================
+\newcommand{\machine}{[CPU model], [RAM] GB, [OS]}   % your machine
+\newcommand{\goversion}{1.24}
+\newcommand{\slopeBase}{4.81}      % printed by scripts/plot.py
+\newcommand{\nmaxBase}{300}        % results/baseline_limits.md
+\newcommand{\tmaxBase}{59.1}       % seconds at \nmaxBase
+\newcommand{\memmaxBase}{12}       % MB heap at \nmaxBase
+\newcommand{\tBaseOneTwenty}{0.62} % seconds at n = 120, sigma = 4
+\newcommand{\nsPerCell}{2.9}       % ns per DP cell = time / C(n+2,5), large n
+\newcommand{\nsPerCellSixty}{3.9}  % ns per DP cell at n = 60
+
+\section{Baseline Algorithm}
+
+\paragraph{Overview.}
+Any cubic subsequence $X\!\cdot\!X\!\cdot\!X$ of $S$ can be separated by two
+cut points into three consecutive pieces $A,B,C$ of $S$, one copy of $X$ in
+each; conversely, any common subsequence of three consecutive pieces is a
+valid $X$. The baseline therefore tries all $O(n^2)$ cut pairs, computes the
+longest common subsequence of the three pieces (LCS3) with the standard
+dynamic program, and keeps the best. It is exact, simple, uses only
+$O(n^2)$ memory to find $|X|$, and handles strings of a few hundred
+characters within a minute. Its main limitation is that it always performs
+$\Theta(n^5)$ work: the cost is identical for every input of length $n$,
+whatever the alphabet or the structure of $S$.
+
+\paragraph{Algorithm.}
+Let $S=s_1\cdots s_n$. For a cut pair $0\le i\le j\le n$ let
+$A=s_1\cdots s_i$, $B=s_{i+1}\cdots s_j$ and $C=s_{j+1}\cdots s_n$.
+LCS3 uses the table $L[a][b][c]$, the LCS length of the prefixes
+$A_{1..a}$, $B_{1..b}$, $C_{1..c}$, with $L=0$ if any index is $0$ and
+\[
+L[a][b][c]=
+\begin{cases}
+L[a-1][b-1][c-1]+1 & \text{if } A_a=B_b=C_c,\\
+\max\{L[a-1][b][c],\;L[a][b-1][c],\;L[a][b][c-1]\} & \text{otherwise.}
+\end{cases}
+\]
+\begin{enumerate}\itemsep0pt
+  \item For every cut pair $(i,j)$, compute $L[|A|][|B|][|C|]$. Layer $a$
+        depends only on layer $a-1$, so only two $(|B|+1)\times(|C|+1)$
+        layers are kept.
+  \item Let $(i^*,j^*)$ be a cut pair with the largest value.
+  \item Rebuild the full table for $(i^*,j^*)$ only, and recover $X$ by the
+        usual traceback from $L[|A|][|B|][|C|]$.
+\end{enumerate}
+The output is $X$ and the cube $X\!\cdot\!X\!\cdot\!X$ of length $3|X|$.
+
+\paragraph{Correctness.}
+\begin{lemma}\label{lem:cuts}
+The length of a longest $X$ equals $\max_{0\le i\le j\le n}\mathrm{LCS3}(A,B,C)$.
+\end{lemma}
+\begin{proof}
+($\ge$) If $X$ is a common subsequence of $A$, $B$ and $C$, then, since the
+pieces are consecutive and in order, $X\!\cdot\!X\!\cdot\!X$ is a
+subsequence of $S$.
+($\le$) Let $X\!\cdot\!X\!\cdot\!X$ occupy positions $p_1<\dots<p_{3k}$ of
+$S$, with $k=|X|$. Cut at $i=p_k$ and $j=p_{2k}$ (or $i=j=0$ if $k=0$).
+Then the first copy lies in $A$, the second in $B$ and the third in $C$, so
+$\mathrm{LCS3}(A,B,C)\ge k$ for this cut.
+\end{proof}
+The LCS3 recurrence is the three-string version of the textbook LCS
+recurrence and is correct for the same reason: if the last characters of
+$A_{1..a}$, $B_{1..b}$, $C_{1..c}$ are all equal, some optimal common
+subsequence ends with them; otherwise at least one of them is not used and
+can be dropped. The traceback follows exactly the case that produced each
+entry, so it returns a common subsequence of length $|X|$. By
+Lemma~\ref{lem:cuts}, the algorithm is exact.
+
+\paragraph{Running time and space.}
+For a cut $(i,j)$ the inner loop runs $|A||B||C|=i(j-i)(n-j)$ times. Summed
+over all cuts this is exactly
+\[
+\sum_{0\le i\le j\le n} i\,(j-i)\,(n-j)=\binom{n+2}{5}=\frac{n^5}{120}+O(n^3):
+\]
+place the two cuts among the $n$ characters ($n+2$ slots in total) and pick
+one character from each of $A$, $B$ and $C$; this is the same as choosing 5
+of the $n+2$ slots. The other per-cut work (allocating two layers) is
+$O(n^2)$ per cut, $O(n^4)$ in total, and the single traceback is $O(n^3)$,
+so the running time is $\Theta(n^5)$ on \emph{every} input of length $n$.
+Computing $|X|$ needs $O(n^2)$ space; recovering $X$ needs one table of at
+most $\bigl(\tfrac{n+3}{3}\bigr)^3=O(n^3)$ entries, which is about
+$8$\,MB at $n=300$.
+
+% ======================================================================
+%  Experimental Evaluation (baseline parts). Add the faster-algorithm
+%  results to the same subsections later.
+% ======================================================================
+\section{Experimental Evaluation}
+
+\paragraph{Setup.}
+Both algorithms are written in Go~\goversion{} and compiled once with
+\texttt{go build}; experiments ran on \machine. Time is wall-clock time of
+the solver only (input reading excluded), and memory is the Go heap
+reserved from the operating system (\texttt{runtime.MemStats.HeapSys}),
+which never shrinks and so bounds the peak. Inputs are generated by
+\texttt{scripts/gen.py} with fixed seeds: \emph{random} strings of length
+$n$ drawn uniformly from an alphabet of size $\sigma$, and \emph{planted}
+strings, which contain a random cube $X\!\cdot\!X\!\cdot\!X$ with $|X|=k$
+and $n-3k$ random letters inserted at random positions, so the optimum is at
+least $k$. Each configuration is run on 3 seeds and we report the mean. A
+run is \emph{solved} if it finishes within 60\,s. Before timing, the
+baseline was checked against an exhaustive search over all $2^n$
+subsequences on 300 random strings with $n\le 14$, and the reconstructed
+cube was verified to be a subsequence of $S$. All scripts and commands are
+in the repository (Appendix).
+
+\paragraph{Scalability.}
+On random strings with $\sigma=4$, the largest $n$ the baseline solves
+within 60\,s is $n=\nmaxBase$ (\tmaxBase\,s), with a heap of only about
+\memmaxBase\,MB, so time, not memory, is the limiting resource. Figure~\ref{fig:n}
+plots running time against $n$ on log--log axes. The fitted slope for
+$n\ge 60$ is \slopeBase, close to the predicted exponent 5. Dividing the
+time by the exact cell count $\binom{n+2}{5}$ explains the small gap: the
+cost per cell falls from \nsPerCellSixty\,ns at $n=60$ to a constant of
+about \nsPerCell\,ns for $n\ge 100$, because the $O(n^4)$ per-cut overhead
+still matters at small $n$. For large $n$, the running time is
+$\binom{n+2}{5}$ times a constant, as the analysis predicts.
+
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=0.5\linewidth]{figures/fig1_runtime_vs_n.png}
+  \caption{Running time vs.\ $n$ on random strings ($\sigma=4$), log--log
+  scale, mean of 3 seeds. The dashed line is a least-squares fit for
+  $n\ge 60$.}
+  \label{fig:n}
+\end{figure}
+
+\paragraph{Effect of the alphabet size.}
+Figure~\ref{fig:sigma} fixes $n=120$ and varies $\sigma$ from 2 to 26. The running time
+stays flat at about \tBaseOneTwenty\,s (panel a), while the optimal $|X|$
+falls from about 27 to about 7 (panel b). This is the baseline's main
+weakness: with a large alphabet, few cut pairs and few character triples can
+ever match, yet the baseline still fills every DP cell. This is the
+redundancy the faster algorithm removes.
+
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=0.85\linewidth]{figures/fig2_sigma.png}
+  \caption{Effect of the alphabet size $\sigma$ at $n=120$ (random strings,
+  mean of 3 seeds): (a) running time, (b) optimal $|X|$.}
+  \label{fig:sigma}
+\end{figure}
+
+\paragraph{Structured inputs.}
+Figure~\ref{fig:planted} (Appendix) compares random strings with planted cubes at $n=120$,
+$\sigma=4$. Running time is again unchanged, as the analysis predicts.
+An unexpected result is that random strings over 4 letters already contain
+cubes with $|X|\approx 19\approx n/6$, so planted cubes with $k\le 20$ barely
+change the answer; only $k=30$ and $k=40$ (an exact cube) are recovered as
+the optimum. Small alphabets therefore make long cubes common, which
+matters when choosing test inputs for the faster algorithm.
+
+% TODO (faster algorithm): add fasterAlgo to Figures 1-3 (plot.py already
+% supports it), report its largest n within 60 s next to \nmaxBase, and
+% add a sentence comparing the two slopes and the speed-up as sigma grows.
+
+% ----------------------------------------------------------------------
+%  Put this in the Appendix:
+% ----------------------------------------------------------------------
+% \begin{figure}[ht]
+%   \centering
+%   \includegraphics[width=\linewidth]{figures/fig3_planted.png}
+%   \caption{Random strings vs.\ planted cubes ($n=120$, $\sigma=4$, mean of
+%   3 seeds): (a) running time, (b) optimal $|X|$; black lines mark the
+%   planted $k$.}
+%   \label{fig:planted}
+% \end{figure}
