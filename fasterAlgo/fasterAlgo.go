@@ -1,16 +1,16 @@
 // Faster algorithm for the Longest Cubic Subsequence (LCubS) problem.
 //
-// Work in progress. Step 1: restrict the cut pairs.
+// Like the baseline, it cuts s into three pieces A | B | C and looks for
+// the longest string X that is a subsequence of all three. It is exact,
+// but avoids most of the baseline's work:
 //
-// Lemma: if X·X·X is a cubic subsequence with |X| = k >= 1 at positions
-// p_1 < ... < p_3k, cut right after the last character of the first copy
-// (i = p_k + 1) and right after the last character of the second copy
-// (j = p_2k + 1). Then s[i-1] and s[j-1] are both the last letter of X,
-// and j < n because the third copy still follows. So it is enough to try
-// cut pairs with i < j < n and s[i-1] == s[j-1].
+//  1. Canonical cuts. Cut right after the last letter of the first copy
+//     of X (i = p_k + 1) and right after the last letter of the second
+//     copy (j = p_2k + 1). Then s[i-1] == s[j-1] (both are the last letter
+//     of X), and that letter appears again after j, in the third copy.
+//     Only such cut pairs are tried.
 //
-// This keeps the worst case at O(n^5) (e.g. s = aaaa...a), but skips
-// about a (1 - 1/sigma) fraction of the cuts on random strings.
+// Work in progress: more steps follow in later commits.
 package main
 
 import (
@@ -129,14 +129,16 @@ func solve(s string) (x string, i, j int) {
 var cellsUsed int64
 
 // lcubs returns |X| for a longest cubic subsequence X·X·X of s,
-// together with the cut pair (i, j) that achieves it. Only cut pairs
-// allowed by the lemma above are tried.
+// together with the cut pair (i, j) that achieves it. Only canonical
+// cut pairs are tried.
 func lcubs(s string) (best, bestI, bestJ int) {
 	n := len(s)
 	cellsUsed = 0
 	for i := 1; i <= n; i++ {
 		for j := i + 1; j < n; j++ {
-			if s[i-1] != s[j-1] {
+			// Both cuts sit right after the same letter (the last letter
+			// of X), and that letter must appear again in the third piece.
+			if s[i-1] != s[j-1] || strings.IndexByte(s[j:], s[j-1]) < 0 {
 				continue
 			}
 			cellsUsed += int64(i) * int64(j-i) * int64(n-j)

@@ -7,12 +7,38 @@ import (
 )
 
 // allCutsLCubS is the baseline's unrestricted cut loop, kept here as a
-// reference to check that skipping cuts never loses the optimum.
+// reference to check that the faster algorithm never loses the optimum.
 func allCutsLCubS(s string) int {
 	best, n := 0, len(s)
 	for i := 0; i <= n; i++ {
 		for j := i; j <= n; j++ {
 			best = max(best, lcs3Len(s[:i], s[i:j], s[j:]))
+		}
+	}
+	return best
+}
+
+// bruteLCubS returns the optimal |X| by checking every subsequence of s
+// (2^n of them). Only usable for small n.
+func bruteLCubS(s string) int {
+	n := len(s)
+	best := 0
+	buf := make([]byte, 0, n)
+	for mask := 0; mask < 1<<n; mask++ {
+		buf = buf[:0]
+		for i := 0; i < n; i++ {
+			if mask&(1<<i) != 0 {
+				buf = append(buf, s[i])
+			}
+		}
+		m := len(buf)
+		if m%3 != 0 || m/3 <= best {
+			continue
+		}
+		k := m / 3
+		x := string(buf[:k])
+		if string(buf[k:2*k]) == x && string(buf[2*k:]) == x {
+			best = k
 		}
 	}
 	return best
@@ -45,14 +71,15 @@ func TestKnownCases(t *testing.T) {
 		{"aaaaaaa", 2}, {"abcabcabc", 3}, {"aabbaabbaabb", 4}, {"atcgtatgcatgca", 3},
 	}
 	for _, tc := range cases {
-		x, _, _ := solve(tc.s)
+		s := tc.s
+		x, _, _ := solve(s)
 		if len(x) != tc.want {
 			t.Errorf("solve(%q): |X| = %d, want %d", tc.s, len(x), tc.want)
 		}
 	}
 }
 
-// Restricted cuts must give the same answer as trying every cut.
+// The faster algorithm must give the same answer as trying every cut.
 func TestMatchesAllCuts(t *testing.T) {
 	rng := rand.New(rand.NewSource(16))
 	const trials = 200
@@ -70,6 +97,24 @@ func TestMatchesAllCuts(t *testing.T) {
 			t.Fatalf("s=%q: %q·%q·%q is not a subsequence", s, x, x, x)
 		}
 	}
-	t.Logf("restricted cuts matched all cuts on %d random strings (n <= 30)", trials)
+	t.Logf("fasterAlgo matched all cuts on %d random strings (n <= 30)", trials)
+}
+
+// Independent check: compare with a brute force over all 2^n subsequences.
+func TestAgainstBrute(t *testing.T) {
+	rng := rand.New(rand.NewSource(360))
+	const trials = 300
+	for trial := 0; trial < trials; trial++ {
+		n := rng.Intn(15)        // 0..14
+		sigma := 1 + rng.Intn(4) // 1..4
+		s := randomString(rng, n, sigma)
+
+		want := bruteLCubS(s)
+		x, _, _ := solve(s)
+		if len(x) != want {
+			t.Fatalf("s=%q: fasterAlgo |X|=%d, brute force |X|=%d", s, len(x), want)
+		}
+	}
+	t.Logf("fasterAlgo matched brute force on %d random strings (n <= 14)", trials)
 }
 
