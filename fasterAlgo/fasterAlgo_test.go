@@ -72,7 +72,7 @@ func TestKnownCases(t *testing.T) {
 	}
 	for _, tc := range cases {
 		s := tc.s
-		x, _, _ := solve(s)
+		x, _, _, _ := solve(s)
 		if len(x) != tc.want {
 			t.Errorf("solve(%q): |X| = %d, want %d", tc.s, len(x), tc.want)
 		}
@@ -89,7 +89,7 @@ func TestMatchesAllCuts(t *testing.T) {
 		s := randomString(rng, n, sigma)
 
 		want := allCutsLCubS(s)
-		x, _, _ := solve(s)
+		x, _, _, _ := solve(s)
 		if len(x) != want {
 			t.Fatalf("s=%q: fasterAlgo |X|=%d, all cuts |X|=%d", s, len(x), want)
 		}
@@ -110,11 +110,37 @@ func TestAgainstBrute(t *testing.T) {
 		s := randomString(rng, n, sigma)
 
 		want := bruteLCubS(s)
-		x, _, _ := solve(s)
+		x, _, _, _ := solve(s)
 		if len(x) != want {
 			t.Fatalf("s=%q: fasterAlgo |X|=%d, brute force |X|=%d", s, len(x), want)
 		}
 	}
 	t.Logf("fasterAlgo matched brute force on %d random strings (n <= 14)", trials)
+}
+
+// The global bound sum(count/3) is never below the true answer, and
+// letters with fewer than 3 copies are ignored.
+func TestUpperBound(t *testing.T) {
+	for _, tc := range []struct {
+		s       string
+		letters string
+		upper   int
+	}{
+		{"", "", 0}, {"abcabc", "", 0}, {"aaa", "a", 1}, {"aaabbbc", "ab", 2},
+		{"aaaaaaa", "a", 2}, {"atcgtatgcatgca", "acgt", 4},
+	} {
+		s := tc.s
+		sv := newSolver(s)
+		if string(sv.letters) != tc.letters || sv.upper != tc.upper {
+			t.Errorf("%q: letters=%q upper=%d, want %q %d", tc.s, sv.letters, sv.upper, tc.letters, tc.upper)
+		}
+	}
+	rng := rand.New(rand.NewSource(18))
+	for trial := 0; trial < 200; trial++ {
+		s := randomString(rng, rng.Intn(31), 1+rng.Intn(5))
+		if sv := newSolver(s); sv.upper < allCutsLCubS(s) {
+			t.Fatalf("s=%q: upper bound %d is below the answer", s, sv.upper)
+		}
+	}
 }
 

@@ -9,6 +9,8 @@
 //     copy (j = p_2k + 1). Then s[i-1] == s[j-1] (both are the last letter
 //     of X), and that letter appears again after j, in the third copy.
 //     Only such cut pairs are tried.
+//  2. Upper bounds. A letter that appears c times in s can be used at
+//     most c/3 times in X, so |X| <= sum of c/3 over all letters.
 //
 // Work in progress: more steps follow in later commits.
 package main
@@ -111,43 +113,76 @@ func traceback(L [][][]int, a, b, c string) string {
 	return string(out)
 }
 
-// solve returns a longest block X (so X·X·X is a longest cubic
-// subsequence of s) and the cut pair (i, j) it was found at.
-// Lengths are found for every cut with lcs3Len; the full table is
-// built only once, for the best cut, to recover X.
-func solve(s string) (x string, i, j int) {
-	best, i, j := lcubs(s)
-	if best == 0 {
-		return "", i, j
-	}
-	a, b, c := s[:i], s[i:j], s[j:]
-	return traceback(lcs3Table(a, b, c), a, b, c), i, j
+// solver holds the tables that are built once for the input string.
+type solver struct {
+	s string
+	n int
+
+	letters []byte   // letters that occur at least 3 times in s
+	index   [256]int // index[ch] = position of ch in letters, or -1
+	upper   int      // global upper bound on |X|: sum of count/3
+
+	// Counters for the experiments.
+	work int64 // DP cells filled
 }
 
-// cellsUsed counts the innermost-loop iterations actually performed by
-// lcubs (the sum of |A|*|B|*|C| over the cut pairs that were tried).
-var cellsUsed int64
+func newSolver(s string) *solver {
+	sv := &solver{s: s, n: len(s)}
+	n := sv.n
 
-// lcubs returns |X| for a longest cubic subsequence X·X·X of s,
-// together with the cut pair (i, j) that achieves it. Only canonical
-// cut pairs are tried.
-func lcubs(s string) (best, bestI, bestJ int) {
-	n := len(s)
-	cellsUsed = 0
-	for i := 1; i <= n; i++ {
+	var count [256]int
+	for p := 0; p < n; p++ {
+		count[s[p]]++
+	}
+	for ch := 0; ch < 256; ch++ {
+		sv.index[ch] = -1
+		if count[ch] >= 3 { // a letter with fewer than 3 copies cannot be in X
+			sv.index[ch] = len(sv.letters)
+			sv.letters = append(sv.letters, byte(ch))
+			sv.upper += count[ch] / 3
+		}
+	}
+	return sv
+}
+
+// search returns |X| for a longest cubic subsequence and a cut pair
+// (i, j) that achieves it.
+func (sv *solver) search() (best, bestI, bestJ int) {
+	if sv.upper == 0 {
+		return 0, 0, 0 // no letter occurs three times
+	}
+	s, n := sv.s, sv.n
+	for i := 1; i < n; i++ {
 		for j := i + 1; j < n; j++ {
 			// Both cuts sit right after the same letter (the last letter
 			// of X), and that letter must appear again in the third piece.
 			if s[i-1] != s[j-1] || strings.IndexByte(s[j:], s[j-1]) < 0 {
 				continue
 			}
-			cellsUsed += int64(i) * int64(j-i) * int64(n-j)
+			sv.work += int64(i) * int64(j-i) * int64(n-j)
 			if l := lcs3Len(s[:i], s[i:j], s[j:]); l > best {
 				best, bestI, bestJ = l, i, j
+				if best == sv.upper {
+					return best, bestI, bestJ // cannot do better
+				}
 			}
 		}
 	}
 	return best, bestI, bestJ
+}
+
+// solve returns a longest block X (so X·X·X is a longest cubic
+// subsequence of s), the cut pair it was found at, and the solver with
+// its counters.
+func solve(s string) (x string, i, j int, sv *solver) {
+	sv = newSolver(s)
+	best, i, j := sv.search()
+	if best == 0 {
+		return "", i, j, sv
+	}
+	// X is recovered with the full LCS3 table of the best cut only.
+	a, b, c := s[:i], s[i:j], s[j:]
+	return traceback(lcs3Table(a, b, c), a, b, c), i, j, sv
 }
 
 // readInput takes the string from the first non-flag argument, or
@@ -166,7 +201,7 @@ func main() {
 	s := readInput()
 
 	start := time.Now()
-	x, i, j := solve(s)
+	x, i, j, sv := solve(s)
 	elapsed := time.Since(start)
 
 	if *csv {
@@ -174,7 +209,7 @@ func main() {
 		var m runtime.MemStats
 		runtime.ReadMemStats(&m)
 		fmt.Printf("%d,%d,%.3f,%d,%.2f\n", len(s), len(x),
-			float64(elapsed.Microseconds())/1000, cellsUsed,
+			float64(elapsed.Microseconds())/1000, sv.work,
 			float64(m.HeapSys)/(1<<20))
 		return
 	}
