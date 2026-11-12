@@ -10,7 +10,8 @@
 //     of X), and that letter appears again after j, in the third copy.
 //     Only such cut pairs are tried.
 //  2. Upper bounds. A letter that appears c times in s can be used at
-//     most c/3 times in X, so |X| <= sum of c/3 over all letters.
+//     most c/3 times in X, so |X| <= sum of c/3 over all letters. For one cut, a letter
+//     can be used at most min(count in A, count in B, count in C) times.
 //
 // Work in progress: more steps follow in later commits.
 package main
@@ -120,6 +121,7 @@ type solver struct {
 
 	letters []byte   // letters that occur at least 3 times in s
 	index   [256]int // index[ch] = position of ch in letters, or -1
+	pre     [][]int  // pre[x][p]  = occurrences of letters[x] in s[:p]
 	upper   int      // global upper bound on |X|: sum of count/3
 
 	// Counters for the experiments.
@@ -142,7 +144,29 @@ func newSolver(s string) *solver {
 			sv.upper += count[ch] / 3
 		}
 	}
+
+	sv.pre = make([][]int, len(sv.letters))
+	for x, ch := range sv.letters {
+		sv.pre[x] = make([]int, n+1)
+		for p := 0; p < n; p++ {
+			sv.pre[x][p+1] = sv.pre[x][p]
+			if s[p] == ch {
+				sv.pre[x][p+1]++
+			}
+		}
+	}
 	return sv
+}
+
+// cutBound is an upper bound on LCS3(s[:i], s[i:j], s[j:]): each letter
+// can be used at most as often as it appears in its scarcest piece.
+func (sv *solver) cutBound(i, j int) int {
+	bound := 0
+	for x := range sv.letters {
+		p := sv.pre[x]
+		bound += min(p[i], p[j]-p[i], p[sv.n]-p[j])
+	}
+	return bound
 }
 
 // search returns |X| for a longest cubic subsequence and a cut pair
@@ -154,10 +178,14 @@ func (sv *solver) search() (best, bestI, bestJ int) {
 	s, n := sv.s, sv.n
 	for i := 1; i < n; i++ {
 		for j := i + 1; j < n; j++ {
-			// Both cuts sit right after the same letter (the last letter
-			// of X), and that letter must appear again in the third piece.
-			if s[i-1] != s[j-1] || strings.IndexByte(s[j:], s[j-1]) < 0 {
+			// Both cuts sit right after the same letter (the last
+			// letter of X), and that letter must appear again in C.
+			x := sv.index[s[i-1]]
+			if s[i-1] != s[j-1] || x < 0 || sv.pre[x][n] == sv.pre[x][j] {
 				continue
+			}
+			if sv.cutBound(i, j) <= best {
+				continue // this cut cannot beat the best answer so far
 			}
 			sv.work += int64(i) * int64(j-i) * int64(n-j)
 			if l := lcs3Len(s[:i], s[i:j], s[j:]); l > best {

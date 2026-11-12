@@ -144,3 +144,30 @@ func TestUpperBound(t *testing.T) {
 	}
 }
 
+// The per-cut bound must never be below the true LCS3 of that cut.
+func TestCutBound(t *testing.T) {
+	s := "aabbaabbaabb"
+	sv := newSolver(s)
+	if got := sv.cutBound(4, 8); got != 4 { // aabb | aabb | aabb
+		t.Errorf("cutBound(4, 8) = %d, want 4", got)
+	}
+	if got := sv.cutBound(2, 4); got != 0 { // aa | bb | aabbaabb
+		t.Errorf("cutBound(2, 4) = %d, want 0", got)
+	}
+	rng := rand.New(rand.NewSource(19))
+	checked := 0
+	for trial := 0; trial < 60; trial++ {
+		s := randomString(rng, rng.Intn(25), 1+rng.Intn(5))
+		sv := newSolver(s)
+		for i := 0; i <= len(s); i++ {
+			for j := i; j <= len(s); j++ {
+				if b, l := sv.cutBound(i, j), lcs3Len(s[:i], s[i:j], s[j:]); b < l {
+					t.Fatalf("s=%q cut (%d,%d): bound %d < LCS3 %d", s, i, j, b, l)
+				}
+				checked++
+			}
+		}
+	}
+	t.Logf("bound >= LCS3 on %d cuts", checked)
+}
+
