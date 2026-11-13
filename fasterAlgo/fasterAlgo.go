@@ -121,10 +121,11 @@ type solver struct {
 	s string
 	n int
 
-	letters []byte   // letters that occur at least 3 times in s
-	index   [256]int // index[ch] = position of ch in letters, or -1
-	pre     [][]int  // pre[x][p]  = occurrences of letters[x] in s[:p]
-	upper   int      // global upper bound on |X|: sum of count/3
+	letters []byte    // letters that occur at least 3 times in s
+	index   [256]int  // index[ch] = position of ch in letters, or -1
+	pre     [][]int   // pre[x][p]  = occurrences of letters[x] in s[:p]
+	next    [][]int32 // next[x][p] = first position >= p holding letters[x], or n
+	upper   int       // global upper bound on |X|: sum of count/3
 
 	// Counters for the experiments.
 	cutsTried int64
@@ -149,12 +150,22 @@ func newSolver(s string) *solver {
 	}
 
 	sv.pre = make([][]int, len(sv.letters))
+	sv.next = make([][]int32, len(sv.letters))
 	for x, ch := range sv.letters {
 		sv.pre[x] = make([]int, n+1)
 		for p := 0; p < n; p++ {
 			sv.pre[x][p+1] = sv.pre[x][p]
 			if s[p] == ch {
 				sv.pre[x][p+1]++
+			}
+		}
+		// Fill next[x] from right to left.
+		sv.next[x] = make([]int32, n+2)
+		sv.next[x][n], sv.next[x][n+1] = int32(n), int32(n)
+		for p := n - 1; p >= 0; p-- {
+			sv.next[x][p] = sv.next[x][p+1]
+			if s[p] == ch {
+				sv.next[x][p] = int32(p)
 			}
 		}
 	}

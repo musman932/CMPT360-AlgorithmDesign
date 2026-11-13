@@ -190,3 +190,23 @@ func TestOrderedCuts(t *testing.T) {
 	t.Logf("n=60: %d cut pairs in total, %d canonical, %d actually solved", all, len(cuts), sv.cutsTried)
 }
 
+// next[x][p] must be the first position >= p that holds letters[x].
+func TestNextTable(t *testing.T) {
+	rng := rand.New(rand.NewSource(21))
+	for trial := 0; trial < 100; trial++ {
+		s := randomString(rng, rng.Intn(30), 1+rng.Intn(4))
+		sv := newSolver(s)
+		for x, ch := range sv.letters {
+			for p := 0; p <= len(s); p++ {
+				want := len(s)
+				if q := strings.IndexByte(s[p:], ch); q >= 0 {
+					want = p + q
+				}
+				if got := int(sv.next[x][p]); got != want {
+					t.Fatalf("s=%q letter %q p=%d: next=%d, want %d", s, ch, p, got, want)
+				}
+			}
+		}
+	}
+}
+
