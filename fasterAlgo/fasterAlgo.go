@@ -12,6 +12,8 @@
 //  2. Upper bounds. A letter that appears c times in s can be used at
 //     most c/3 times in X, so |X| <= sum of c/3 over all letters. For one cut, a letter
 //     can be used at most min(count in A, count in B, count in C) times.
+//     Cuts are tried in decreasing order of this bound, and the search
+//     stops as soon as the bound cannot beat the best answer found.
 //
 // Work in progress: more steps follow in later commits.
 package main
@@ -125,7 +127,8 @@ type solver struct {
 	upper   int      // global upper bound on |X|: sum of count/3
 
 	// Counters for the experiments.
-	work int64 // DP cells filled
+	cutsTried int64
+	work      int64 // DP cells filled
 }
 
 func newSolver(s string) *solver {
@@ -169,13 +172,12 @@ func (sv *solver) cutBound(i, j int) int {
 	return bound
 }
 
-// search returns |X| for a longest cubic subsequence and a cut pair
-// (i, j) that achieves it.
-func (sv *solver) search() (best, bestI, bestJ int) {
-	if sv.upper == 0 {
-		return 0, 0, 0 // no letter occurs three times
-	}
+type cut struct{ i, j, bound int }
+
+// candidateCuts lists the cut pairs worth trying, best bound first.
+func (sv *solver) candidateCuts() []cut {
 	s, n := sv.s, sv.n
+	var cuts []cut
 	for i := 1; i < n; i++ {
 		for j := i + 1; j < n; j++ {
 			// Both cuts sit right after the same letter (the last
@@ -184,16 +186,39 @@ func (sv *solver) search() (best, bestI, bestJ int) {
 			if s[i-1] != s[j-1] || x < 0 || sv.pre[x][n] == sv.pre[x][j] {
 				continue
 			}
-			if sv.cutBound(i, j) <= best {
-				continue // this cut cannot beat the best answer so far
+			if b := sv.cutBound(i, j); b > 0 {
+				cuts = append(cuts, cut{i, j, b})
 			}
-			sv.work += int64(i) * int64(j-i) * int64(n-j)
-			if l := lcs3Len(s[:i], s[i:j], s[j:]); l > best {
-				best, bestI, bestJ = l, i, j
-				if best == sv.upper {
-					return best, bestI, bestJ // cannot do better
-				}
-			}
+		}
+	}
+	// Sort by bound, largest first. Bounds are small integers (at most
+	// upper), so one pass that drops each cut into its bucket is enough.
+	buckets := make([][]cut, sv.upper+1)
+	for _, c := range cuts {
+		buckets[c.bound] = append(buckets[c.bound], c)
+	}
+	cuts = cuts[:0]
+	for b := sv.upper; b >= 1; b-- {
+		cuts = append(cuts, buckets[b]...)
+	}
+	return cuts
+}
+
+// search returns |X| for a longest cubic subsequence and a cut pair
+// (i, j) that achieves it.
+func (sv *solver) search() (best, bestI, bestJ int) {
+	if sv.upper == 0 {
+		return 0, 0, 0 // no letter occurs three times
+	}
+	s, n := sv.s, sv.n
+	for _, c := range sv.candidateCuts() {
+		if c.bound <= best {
+			break // cuts are sorted, so no later cut can beat best
+		}
+		sv.cutsTried++
+		sv.work += int64(c.i) * int64(c.j-c.i) * int64(n-c.j)
+		if l := lcs3Len(s[:c.i], s[c.i:c.j], s[c.j:]); l > best {
+			best, bestI, bestJ = l, c.i, c.j
 		}
 	}
 	return best, bestI, bestJ

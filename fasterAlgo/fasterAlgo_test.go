@@ -171,3 +171,22 @@ func TestCutBound(t *testing.T) {
 	t.Logf("bound >= LCS3 on %d cuts", checked)
 }
 
+// Cuts come out sorted by bound, and far fewer cuts are solved than exist.
+func TestOrderedCuts(t *testing.T) {
+	rng := rand.New(rand.NewSource(20))
+	s := randomString(rng, 60, 4)
+	sv := newSolver(s)
+	cuts := sv.candidateCuts()
+	for q := 1; q < len(cuts); q++ {
+		if cuts[q-1].bound < cuts[q].bound {
+			t.Fatalf("cuts not sorted at %d", q)
+		}
+	}
+	best, _, _ := sv.search()
+	if want := allCutsLCubS(s); best != want {
+		t.Fatalf("got %d, want %d", best, want)
+	}
+	all := (len(s) + 1) * (len(s) + 2) / 2
+	t.Logf("n=60: %d cut pairs in total, %d canonical, %d actually solved", all, len(cuts), sv.cutsTried)
+}
+
