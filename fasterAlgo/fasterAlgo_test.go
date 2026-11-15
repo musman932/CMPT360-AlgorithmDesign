@@ -210,3 +210,24 @@ func TestNextTable(t *testing.T) {
 	}
 }
 
+// The longest path in the match graph must equal the LCS3 table value
+// for every cut pair.
+func TestGraphMatchesTable(t *testing.T) {
+	rng := rand.New(rand.NewSource(22))
+	checked := 0
+	for trial := 0; trial < 80; trial++ {
+		s := randomString(rng, rng.Intn(25), 1+rng.Intn(5))
+		sv := newSolver(s)
+		for i := 0; i <= len(s); i++ {
+			for j := i; j <= len(s); j++ {
+				want := lcs3Len(s[:i], s[i:j], s[j:])
+				if got := sv.solveCut(i, j); got != want {
+					t.Fatalf("s=%q cut (%d,%d): graph %d, table %d", s, i, j, got, want)
+				}
+				checked++
+			}
+		}
+	}
+	t.Logf("graph == table on %d cuts", checked)
+}
+

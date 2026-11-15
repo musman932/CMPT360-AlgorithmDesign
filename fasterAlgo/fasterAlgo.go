@@ -14,6 +14,12 @@
 //     can be used at most min(count in A, count in B, count in C) times.
 //     Cuts are tried in decreasing order of this bound, and the search
 //     stops as soon as the bound cannot beat the best answer found.
+//  3. Match graph. For one cut, a node is a triple of positions
+//     (pa, pb, pc), one in each piece. For every letter there is one edge:
+//     jump to just after the NEXT occurrence of that letter in all three
+//     pieces. The longest path from (0, i, j) is the LCS of the three
+//     pieces. It is found by depth-first search with memoisation, so only
+//     nodes that can actually be reached are ever looked at.
 //
 // Work in progress: more steps follow in later commits.
 package main
@@ -127,13 +133,18 @@ type solver struct {
 	next    [][]int32 // next[x][p] = first position >= p holding letters[x], or n
 	upper   int       // global upper bound on |X|: sum of count/3
 
+	// State of the cut currently being solved.
+	i, j int
+	memo map[uint64]int32
+
 	// Counters for the experiments.
 	cutsTried int64
-	work      int64 // DP cells filled
+	nodes     int64 // match-graph nodes visited
+	work      int64 // DP cells filled or graph edges examined
 }
 
 func newSolver(s string) *solver {
-	sv := &solver{s: s, n: len(s)}
+	sv := &solver{s: s, n: len(s), memo: map[uint64]int32{}}
 	n := sv.n
 
 	var count [256]int
@@ -213,6 +224,47 @@ func (sv *solver) candidateCuts() []cut {
 		cuts = append(cuts, buckets[b]...)
 	}
 	return cuts
+}
+
+// longest returns the length of the longest path in the match graph that
+// starts at node (pa, pb, pc) of the current cut: the longest string that
+// is a subsequence of s[pa:i], s[pb:j] and s[pc:n].
+func (sv *solver) longest(pa, pb, pc int) int32 {
+	key := uint64(pa)<<42 | uint64(pb)<<21 | uint64(pc) // the triple packed into one number
+	if v, ok := sv.memo[key]; ok {
+		return v
+	}
+	var best int32
+	for x := range sv.letters {
+		// Greedy edge: the earliest next copy of this letter in each piece.
+		na := int(sv.next[x][pa])
+		if na >= sv.i {
+			continue
+		}
+		nb := int(sv.next[x][pb])
+		if nb >= sv.j {
+			continue
+		}
+		nc := int(sv.next[x][pc])
+		if nc >= sv.n {
+			continue
+		}
+		if v := 1 + sv.longest(na+1, nb+1, nc+1); v > best {
+			best = v
+		}
+	}
+	sv.nodes++
+	sv.work += int64(len(sv.letters))
+	sv.memo[key] = best
+	return best
+}
+
+// solveCut returns LCS3(s[:i], s[i:j], s[j:]) as the longest path in the
+// match graph of cut (i, j).
+func (sv *solver) solveCut(i, j int) int {
+	sv.i, sv.j = i, j
+	clear(sv.memo)
+	return int(sv.longest(0, i, j))
 }
 
 // search returns |X| for a longest cubic subsequence and a cut pair
