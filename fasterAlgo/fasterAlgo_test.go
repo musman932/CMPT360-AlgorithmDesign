@@ -231,3 +231,21 @@ func TestGraphMatchesTable(t *testing.T) {
 	t.Logf("graph == table on %d cuts", checked)
 }
 
+// How much work the graph saves: compare with the baseline's cell count.
+func TestGraphWork(t *testing.T) {
+	rng := rand.New(rand.NewSource(23))
+	for _, sigma := range []int{2, 4, 26} {
+		s := randomString(rng, 90, sigma)
+		x, _, _, sv := solve(s)
+		_ = x
+		var cells int64 // baseline: sum of |A||B||C| over all cut pairs
+		for i := 0; i <= len(s); i++ {
+			for j := i; j <= len(s); j++ {
+				cells += int64(i) * int64(j-i) * int64(len(s)-j)
+			}
+		}
+		t.Logf("n=90 sigma=%2d: |X|=%2d, %d cuts solved, %d graph nodes, %d edges (baseline: %d DP cells)",
+			sigma, len(x), sv.cutsTried, sv.nodes, sv.work, cells)
+	}
+}
+

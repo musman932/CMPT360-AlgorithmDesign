@@ -47,6 +47,9 @@ import (
 // indexed by j*(n3+1) + k.
 //
 // Time: O(|a| * |b| * |c|). Space: O(|b| * |c|).
+//
+// Cuts are now solved on the match graph; this is kept as the reference
+// the tests compare against.
 func lcs3Len(a, b, c string) int {
 	n1, n2, n3 := len(a), len(b), len(c)
 	w := n3 + 1 // row width of a layer
@@ -262,6 +265,7 @@ func (sv *solver) longest(pa, pb, pc int) int32 {
 // solveCut returns LCS3(s[:i], s[i:j], s[j:]) as the longest path in the
 // match graph of cut (i, j).
 func (sv *solver) solveCut(i, j int) int {
+	sv.cutsTried++
 	sv.i, sv.j = i, j
 	clear(sv.memo)
 	return int(sv.longest(0, i, j))
@@ -273,14 +277,11 @@ func (sv *solver) search() (best, bestI, bestJ int) {
 	if sv.upper == 0 {
 		return 0, 0, 0 // no letter occurs three times
 	}
-	s, n := sv.s, sv.n
 	for _, c := range sv.candidateCuts() {
 		if c.bound <= best {
 			break // cuts are sorted, so no later cut can beat best
 		}
-		sv.cutsTried++
-		sv.work += int64(c.i) * int64(c.j-c.i) * int64(n-c.j)
-		if l := lcs3Len(s[:c.i], s[c.i:c.j], s[c.j:]); l > best {
+		if l := sv.solveCut(c.i, c.j); l > best {
 			best, bestI, bestJ = l, c.i, c.j
 		}
 	}
