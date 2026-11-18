@@ -221,7 +221,7 @@ func TestGraphMatchesTable(t *testing.T) {
 		for i := 0; i <= len(s); i++ {
 			for j := i; j <= len(s); j++ {
 				want := lcs3Len(s[:i], s[i:j], s[j:])
-				if got := sv.solveCut(i, j); got != want {
+				if got := sv.solveCut(i, j, 0); got != want {
 					t.Fatalf("s=%q cut (%d,%d): graph %d, table %d", s, i, j, got, want)
 				}
 				checked++
@@ -247,5 +247,34 @@ func TestGraphWork(t *testing.T) {
 		t.Logf("n=90 sigma=%2d: |X|=%2d, %d cuts solved, %d graph nodes, %d edges (baseline: %d DP cells)",
 			sigma, len(x), sv.cutsTried, sv.nodes, sv.work, cells)
 	}
+}
+
+// With a target T: exact whenever the true value is >= T, and never
+// more than the true value otherwise.
+func TestTargetPruning(t *testing.T) {
+	rng := rand.New(rand.NewSource(24))
+	var nodesFull, nodesPruned int64
+	for trial := 0; trial < 60; trial++ {
+		s := randomString(rng, 10+rng.Intn(20), 1+rng.Intn(4))
+		sv := newSolver(s)
+		for i := 1; i < len(s); i++ {
+			for j := i + 1; j < len(s); j++ {
+				want := lcs3Len(s[:i], s[i:j], s[j:])
+				before := sv.nodes
+				sv.solveCut(i, j, 0)
+				nodesFull += sv.nodes - before
+				before = sv.nodes
+				sv.solveCut(i, j, want+1) // "is there anything better than want?"
+				nodesPruned += sv.nodes - before
+				for _, target := range []int{1, want, want + 1} {
+					got := sv.solveCut(i, j, target)
+					if got > want || (want >= target && got != want) {
+						t.Fatalf("s=%q cut (%d,%d) target %d: got %d, true %d", s, i, j, target, got, want)
+					}
+				}
+			}
+		}
+	}
+	t.Logf("graph nodes visited without a target: %d, with target = true value + 1: %d", nodesFull, nodesPruned)
 }
 

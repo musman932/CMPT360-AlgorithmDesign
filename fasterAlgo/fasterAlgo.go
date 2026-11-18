@@ -20,6 +20,9 @@
 //     pieces. The longest path from (0, i, j) is the LCS of the three
 //     pieces. It is found by depth-first search with memoisation, so only
 //     nodes that can actually be reached are ever looked at.
+//  4. Target pruning. When looking for an answer of length >= T, a node
+//     is skipped if (letters that fit before it) + (letters that fit
+//     after it) < T.
 //
 // Work in progress: more steps follow in later commits.
 package main
@@ -137,8 +140,9 @@ type solver struct {
 	upper   int       // global upper bound on |X|: sum of count/3
 
 	// State of the cut currently being solved.
-	i, j int
-	memo map[uint64]int32
+	i, j   int
+	target int // only answers of length >= target matter
+	memo   map[uint64]int32
 
 	// Counters for the experiments.
 	cutsTried int64
@@ -233,6 +237,13 @@ func (sv *solver) candidateCuts() []cut {
 // starts at node (pa, pb, pc) of the current cut: the longest string that
 // is a subsequence of s[pa:i], s[pb:j] and s[pc:n].
 func (sv *solver) longest(pa, pb, pc int) int32 {
+	// Target pruning: at most `before` letters fit in front of this node
+	// and at most `after` letters behind it, in any path through it.
+	before := min(pa, pb-sv.i, pc-sv.j)
+	after := min(sv.i-pa, sv.j-pb, sv.n-pc)
+	if before+after < sv.target {
+		return 0
+	}
 	key := uint64(pa)<<42 | uint64(pb)<<21 | uint64(pc) // the triple packed into one number
 	if v, ok := sv.memo[key]; ok {
 		return v
@@ -262,11 +273,12 @@ func (sv *solver) longest(pa, pb, pc int) int32 {
 	return best
 }
 
-// solveCut returns LCS3(s[:i], s[i:j], s[j:]) as the longest path in the
-// match graph of cut (i, j).
-func (sv *solver) solveCut(i, j int) int {
+// solveCut returns LCS3(s[:i], s[i:j], s[j:]) whenever that value is at
+// least target. (If it is smaller, the returned value may be too small,
+// which is fine: such a cut cannot improve the answer.)
+func (sv *solver) solveCut(i, j, target int) int {
 	sv.cutsTried++
-	sv.i, sv.j = i, j
+	sv.i, sv.j, sv.target = i, j, target
 	clear(sv.memo)
 	return int(sv.longest(0, i, j))
 }
@@ -281,7 +293,8 @@ func (sv *solver) search() (best, bestI, bestJ int) {
 		if c.bound <= best {
 			break // cuts are sorted, so no later cut can beat best
 		}
-		if l := sv.solveCut(c.i, c.j); l > best {
+		// Only an answer longer than best is interesting.
+		if l := sv.solveCut(c.i, c.j, best+1); l > best {
 			best, bestI, bestJ = l, c.i, c.j
 		}
 	}
