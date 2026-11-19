@@ -22,9 +22,8 @@
 //     nodes that can actually be reached are ever looked at.
 //  4. Target pruning. When looking for an answer of length >= T, a node
 //     is skipped if (letters that fit before it) + (letters that fit
-//     after it) < T.
-//
-// Work in progress: more steps follow in later commits.
+//     after it) < T. T starts at the global upper bound and the gap to it
+//     is doubled until an answer is found.
 package main
 
 import (
@@ -148,6 +147,7 @@ type solver struct {
 	cutsTried int64
 	nodes     int64 // match-graph nodes visited
 	work      int64 // DP cells filled or graph edges examined
+	stages    int
 }
 
 func newSolver(s string) *solver {
@@ -289,16 +289,27 @@ func (sv *solver) search() (best, bestI, bestJ int) {
 	if sv.upper == 0 {
 		return 0, 0, 0 // no letter occurs three times
 	}
-	for _, c := range sv.candidateCuts() {
-		if c.bound <= best {
-			break // cuts are sorted, so no later cut can beat best
+	cuts := sv.candidateCuts()
+	// Look for an answer of length >= target. Start at the upper bound
+	// and double the gap; the first stage that finds anything is optimal,
+	// because every cut that could do better was examined in that stage.
+	for gap := 0; ; gap = max(1, 2*gap) {
+		sv.stages++
+		target := max(1, sv.upper-gap)
+		first := target
+		for _, c := range cuts {
+			if c.bound < target {
+				break // cuts are sorted, so no later cut can reach target
+			}
+			if r := sv.solveCut(c.i, c.j, target); r >= target {
+				best, bestI, bestJ = r, c.i, c.j
+				target = r + 1
+			}
 		}
-		// Only an answer longer than best is interesting.
-		if l := sv.solveCut(c.i, c.j, best+1); l > best {
-			best, bestI, bestJ = l, c.i, c.j
+		if best > 0 || first == 1 {
+			return best, bestI, bestJ
 		}
 	}
-	return best, bestI, bestJ
 }
 
 // solve returns a longest block X (so X·X·X is a longest cubic
@@ -350,4 +361,3 @@ func main() {
 	fmt.Printf("cube:   %s (length %d)\n", strings.Join([]string{x, x, x}, "·"), 3*len(x))
 	fmt.Printf("time:   %v\n", elapsed)
 }
-

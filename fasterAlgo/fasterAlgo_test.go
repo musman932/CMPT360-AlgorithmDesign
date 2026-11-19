@@ -62,6 +62,31 @@ func randomString(rng *rand.Rand, n, sigma int) string {
 	return string(b)
 }
 
+// plantedString hides a cube X·X·X with |X| = k among n - 3k random letters.
+func plantedString(rng *rand.Rand, n, sigma, k int) string {
+	x := randomString(rng, k, sigma)
+	s := []byte(x + x + x)
+	for len(s) < n {
+		p := rng.Intn(len(s) + 1)
+		s = append(s, 0)
+		copy(s[p+1:], s[p:])
+		s[p] = byte('a' + rng.Intn(sigma))
+	}
+	return string(s)
+}
+
+// boundedString has n/t different letters, each exactly t times, shuffled.
+func boundedString(rng *rand.Rand, n, t int) string {
+	var s []byte
+	for c := 0; c < n/t; c++ {
+		for q := 0; q < t; q++ {
+			s = append(s, byte('!'+c))
+		}
+	}
+	rng.Shuffle(len(s), func(x, y int) { s[x], s[y] = s[y], s[x] })
+	return string(s)
+}
+
 func TestKnownCases(t *testing.T) {
 	cases := []struct {
 		s    string
@@ -278,3 +303,37 @@ func TestTargetPruning(t *testing.T) {
 	t.Logf("graph nodes visited without a target: %d, with target = true value + 1: %d", nodesFull, nodesPruned)
 }
 
+// Planted cubes and bounded-occurrence strings, against all cuts.
+func TestStructuredInputs(t *testing.T) {
+	rng := rand.New(rand.NewSource(25))
+	const trials = 300
+	for trial := 0; trial < trials; trial++ {
+		n := rng.Intn(46)
+		var s string
+		if trial%2 == 0 {
+			s = plantedString(rng, n, 1+rng.Intn(4), rng.Intn(n/3+1))
+		} else {
+			s = boundedString(rng, n, 3+rng.Intn(4))
+		}
+		want := allCutsLCubS(s)
+		x, _, _, _ := solve(s)
+		if len(x) != want || !isSubsequence(strings.Repeat(x, 3), s) {
+			t.Fatalf("s=%q: got %q, want length %d", s, x, want)
+		}
+	}
+	t.Logf("matched all cuts on %d planted / bounded strings (n <= 45)", trials)
+}
+
+// Near-cubes far beyond the baseline's reach: a cube with |X| = 300 and
+// d extra letters. The answer must be at least 300.
+func TestNearCubes(t *testing.T) {
+	rng := rand.New(rand.NewSource(26))
+	for _, d := range []int{0, 3, 12, 30} {
+		s := plantedString(rng, 900+d, 4, 300)
+		best, _, _ := newSolver(s).search()
+		if best < 300 {
+			t.Fatalf("d=%d: got %d, want >= 300", d, best)
+		}
+		t.Logf("n=%d (d=%d): |X|=%d", len(s), d, best)
+	}
+}
