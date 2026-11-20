@@ -75,58 +75,6 @@ func lcs3Len(a, b, c string) int {
 	return prev[n2*w+n3]
 }
 
-// lcs3Table fills and returns the full LCS3 table for a, b and c,
-// using the same recurrence as lcs3Len.
-func lcs3Table(a, b, c string) [][][]int {
-	n1, n2, n3 := len(a), len(b), len(c)
-
-	L := make([][][]int, n1+1)
-	for i := range L {
-		L[i] = make([][]int, n2+1)
-		for j := range L[i] {
-			L[i][j] = make([]int, n3+1)
-		}
-	}
-
-	for i := 1; i <= n1; i++ {
-		for j := 1; j <= n2; j++ {
-			for k := 1; k <= n3; k++ {
-				if a[i-1] == b[j-1] && b[j-1] == c[k-1] {
-					L[i][j][k] = L[i-1][j-1][k-1] + 1
-				} else {
-					L[i][j][k] = max(L[i-1][j][k], L[i][j-1][k], L[i][j][k-1])
-				}
-			}
-		}
-	}
-	return L
-}
-
-// traceback walks the LCS3 table back from L[|a|][|b|][|c|] and
-// returns one longest common subsequence of a, b and c.
-func traceback(L [][][]int, a, b, c string) string {
-	i, j, k := len(a), len(b), len(c)
-	out := make([]byte, L[i][j][k])
-	pos := len(out) - 1
-
-	for i > 0 && j > 0 && k > 0 {
-		switch {
-		case a[i-1] == b[j-1] && b[j-1] == c[k-1]:
-			// A matching triple: this character ends the LCS.
-			out[pos] = a[i-1]
-			pos--
-			i, j, k = i-1, j-1, k-1
-		case L[i-1][j][k] == L[i][j][k]:
-			i--
-		case L[i][j-1][k] == L[i][j][k]:
-			j--
-		default:
-			k--
-		}
-	}
-	return string(out)
-}
-
 // solver holds the tables that are built once for the input string.
 type solver struct {
 	s string
@@ -312,6 +260,27 @@ func (sv *solver) search() (best, bestI, bestJ int) {
 	}
 }
 
+// reconstruct returns a common subsequence of length k of the three
+// pieces of cut (i, j) by walking the match graph along best edges.
+// Unlike the baseline's traceback it needs no O(n^3) table.
+func (sv *solver) reconstruct(i, j, k int) string {
+	sv.i, sv.j, sv.target = i, j, k
+	clear(sv.memo)
+	x := make([]byte, 0, k)
+	pa, pb, pc := 0, i, j
+	for left := sv.longest(pa, pb, pc); left > 0; left-- {
+		for l, ch := range sv.letters {
+			na, nb, nc := int(sv.next[l][pa]), int(sv.next[l][pb]), int(sv.next[l][pc])
+			if na < i && nb < j && nc < sv.n && sv.longest(na+1, nb+1, nc+1) == left-1 {
+				x = append(x, ch)
+				pa, pb, pc = na+1, nb+1, nc+1
+				break
+			}
+		}
+	}
+	return string(x)
+}
+
 // solve returns a longest block X (so X·X·X is a longest cubic
 // subsequence of s), the cut pair it was found at, and the solver with
 // its counters.
@@ -321,9 +290,7 @@ func solve(s string) (x string, i, j int, sv *solver) {
 	if best == 0 {
 		return "", i, j, sv
 	}
-	// X is recovered with the full LCS3 table of the best cut only.
-	a, b, c := s[:i], s[i:j], s[j:]
-	return traceback(lcs3Table(a, b, c), a, b, c), i, j, sv
+	return sv.reconstruct(i, j, best), i, j, sv
 }
 
 // readInput takes the string from the first non-flag argument, or

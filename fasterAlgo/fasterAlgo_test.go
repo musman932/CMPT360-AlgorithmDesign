@@ -337,3 +337,18 @@ func TestNearCubes(t *testing.T) {
 		t.Logf("n=%d (d=%d): |X|=%d", len(s), d, best)
 	}
 }
+
+// Reconstruction by walking the graph: X·X·X must be a subsequence even
+// for strings where the baseline's O(n^3) traceback table would not fit
+// in memory (n = 3000 would need about a billion entries).
+func TestReconstructLarge(t *testing.T) {
+	rng := rand.New(rand.NewSource(27))
+	for _, d := range []int{0, 15} {
+		s := plantedString(rng, 3000+d, 4, 1000)
+		x, i, j, sv := solve(s)
+		if len(x) < 1000 || !isSubsequence(strings.Repeat(x, 3), s) {
+			t.Fatalf("d=%d: bad reconstruction, |X|=%d", d, len(x))
+		}
+		t.Logf("n=%d: |X|=%d at cuts (%d,%d), %d graph nodes", len(s), len(x), i, j, sv.nodes)
+	}
+}
