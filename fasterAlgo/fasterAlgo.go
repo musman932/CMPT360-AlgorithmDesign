@@ -304,7 +304,7 @@ func readInput() string {
 }
 
 func main() {
-	csv := flag.Bool("csv", false, "print one CSV row: n,x_len,time_ms,dp_cells,heap_mb")
+	csv := flag.Bool("csv", false, "print one CSV row: n,x_len,time_ms,work,heap_mb")
 	flag.Parse()
 	s := readInput()
 
@@ -326,5 +326,7 @@ func main() {
 	fmt.Printf("cuts:   i=%d, j=%d  ->  %q | %q | %q\n", i, j, s[:i], s[i:j], s[j:])
 	fmt.Printf("X:      %q (|X| = %d)\n", x, len(x))
 	fmt.Printf("cube:   %s (length %d)\n", strings.Join([]string{x, x, x}, "·"), 3*len(x))
+	fmt.Printf("search: upper bound %d, %d stages, %d cuts solved, %d graph nodes\n",
+		sv.upper, sv.stages, sv.cutsTried, sv.nodes)
 	fmt.Printf("time:   %v\n", elapsed)
 }
