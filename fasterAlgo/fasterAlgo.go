@@ -24,6 +24,10 @@
 //     is skipped if (letters that fit before it) + (letters that fit
 //     after it) < T. T starts at the global upper bound and the gap to it
 //     is doubled until an answer is found.
+//  5. Pairwise-LCS bound. X is a common subsequence of every PAIR of
+//     pieces, so |X| <= min(LCS(A,B), LCS(A,C), LCS(B,C)). Unlike the
+//     letter counts, this bound sees the ORDER of the letters. A cut whose
+//     pairwise bound is below the target is skipped without a graph search.
 package main
 
 import (
@@ -100,7 +104,16 @@ type solver struct {
 	target int // only answers of length >= target matter
 	memo   map[uint64]int32
 
+	// Pairwise-LCS tables, filled lazily: one row or column at a time, the
+	// first time a cut needs it. Each one is a plain 2-string LCS DP.
+	//   acCol[j][i] = LCS(s[:i], s[j:])     (all i <= j, for one j)
+	//   abRow[i][m] = LCS(s[:i], s[i:i+m])  (all m, for one i)
+	//   bcCol[j][m] = LCS(s[j-m:j], s[j:])  (all m, for one j)
+	acCol, abRow, bcCol [][]int32
+
 	// Counters for the experiments.
+	pwCells   int64 // pairwise-LCS DP cells filled
+	pwSkips   int64 // cuts skipped by the pairwise bound
 	cutsTried int64
 	nodes     int64 // match-graph nodes visited
 	work      int64 // DP cells filled or graph edges examined
@@ -156,6 +169,57 @@ func (sv *solver) cutBound(i, j int) int {
 		bound += min(p[i], p[j]-p[i], p[sv.n]-p[j])
 	}
 	return bound
+}
+
+// same reports whether positions p and q hold the same letter, counting
+// only letters that can be in X (at least 3 copies). This makes the
+// pairwise bound a little tighter than a plain LCS.
+func (sv *solver) same(p, q int) bool {
+	return sv.s[p] == sv.s[q] && sv.index[sv.s[p]] >= 0
+}
+
+// lcsLastRow runs the textbook 2-string LCS DP with rows a[0..la) and
+// columns b(1..lb), and returns its last row: entry m is the LCS of all of
+// a with the first m letters of b. a(r) and b(m) give positions in s.
+func (sv *solver) lcsLastRow(la, lb int, a, b func(int) int) []int32 {
+	prev, cur := make([]int32, lb+1), make([]int32, lb+1)
+	for r := 0; r < la; r++ {
+		for m := 1; m <= lb; m++ {
+			if sv.same(a(r), b(m)) {
+				cur[m] = prev[m-1] + 1
+			} else {
+				cur[m] = max(prev[m], cur[m-1])
+			}
+		}
+		prev, cur = cur, prev
+	}
+	sv.pwCells += int64(la) * int64(lb)
+	return prev
+}
+
+// pairBound returns min(LCS(A,B), LCS(A,C), LCS(B,C)) for cut (i, j),
+// an upper bound on LCS3(A, B, C). Rows are built on first use and reused
+// by every later cut with the same i or j.
+func (sv *solver) pairBound(i, j int) int {
+	n := sv.n
+	if sv.abRow == nil {
+		sv.acCol = make([][]int32, n+1)
+		sv.abRow = make([][]int32, n+1)
+		sv.bcCol = make([][]int32, n+1)
+	}
+	if sv.acCol[j] == nil { // rows: s[j:], columns: prefixes of s
+		sv.acCol[j] = sv.lcsLastRow(n-j, j,
+			func(r int) int { return j + r }, func(m int) int { return m - 1 })
+	}
+	if sv.abRow[i] == nil { // rows: s[:i], columns: prefixes of s[i:]
+		sv.abRow[i] = sv.lcsLastRow(i, n-i,
+			func(r int) int { return r }, func(m int) int { return i + m - 1 })
+	}
+	if sv.bcCol[j] == nil { // s[j:] and s[:j] both read backwards
+		sv.bcCol[j] = sv.lcsLastRow(n-j, j,
+			func(r int) int { return n - 1 - r }, func(m int) int { return j - m })
+	}
+	return int(min(sv.acCol[j][i], sv.abRow[i][j-i], sv.bcCol[j][j-i]))
 }
 
 type cut struct{ i, j, bound int }

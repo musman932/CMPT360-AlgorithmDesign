@@ -383,3 +383,49 @@ func TestAblationFlagsAgree(t *testing.T) {
 	}
 	t.Logf("all %d variants matched on %d strings", len(variants), trials)
 }
+
+// pairLCS is a plain 2-string LCS, used to check the pairwise tables.
+func pairLCS(a, b string) int {
+	prev, cur := make([]int, len(b)+1), make([]int, len(b)+1)
+	for x := 1; x <= len(a); x++ {
+		for y := 1; y <= len(b); y++ {
+			if a[x-1] == b[y-1] {
+				cur[y] = prev[y-1] + 1
+			} else {
+				cur[y] = max(prev[y], cur[y-1])
+			}
+		}
+		prev, cur = cur, prev
+	}
+	return prev[len(b)]
+}
+
+// The pairwise bound must lie between LCS3 and the plain pairwise LCS.
+func TestPairBound(t *testing.T) {
+	s := "aabbaabbaabb"
+	sv := newSolver(s, options{})
+	if got := sv.pairBound(4, 8); got != 4 { // aabb | aabb | aabb
+		t.Errorf("pairBound(4, 8) = %d, want 4", got)
+	}
+	rng := rand.New(rand.NewSource(29))
+	checked, tighter := 0, 0
+	for trial := 0; trial < 80; trial++ {
+		s := randomString(rng, rng.Intn(30), 1+rng.Intn(5))
+		sv := newSolver(s, options{})
+		for i := 0; i <= len(s); i++ {
+			for j := i; j <= len(s); j++ {
+				b := sv.pairBound(i, j)
+				a, bb, c := s[:i], s[i:j], s[j:]
+				plain := min(pairLCS(a, bb), pairLCS(a, c), pairLCS(bb, c))
+				if l := lcs3Len(a, bb, c); b < l || b > plain {
+					t.Fatalf("s=%q cut (%d,%d): bound %d, LCS3 %d, plain pairwise %d", s, i, j, b, l, plain)
+				}
+				if b < sv.cutBound(i, j) {
+					tighter++
+				}
+				checked++
+			}
+		}
+	}
+	t.Logf("LCS3 <= pairwise bound on %d cuts; tighter than the letter-count bound on %d", checked, tighter)
+}
