@@ -36,6 +36,14 @@ import (
 	"time"
 )
 
+// options switch the ideas off one at a time (for the ablation experiment).
+type options struct {
+	noCanonical bool // try every cut pair with three non-empty pieces
+	noBound     bool // do not sort cuts by the letter-count bound
+	noGraph     bool // solve each cut with the LCS3 table instead of the graph
+	noPrune     bool // no target pruning and no target doubling
+}
+
 // lcs3Len returns the length of the longest common subsequence of a, b and c.
 //
 // L[i][j][k] is the LCS3 length of the prefixes a[:i], b[:j], c[:k].
@@ -50,8 +58,8 @@ import (
 //
 // Time: O(|a| * |b| * |c|). Space: O(|b| * |c|).
 //
-// Cuts are now solved on the match graph; this is kept as the reference
-// the tests compare against.
+// From commit 23 on, cuts are solved on the match graph instead. This
+// function is only used when the graph is switched off (-no-graph).
 func lcs3Len(a, b, c string) int {
 	n1, n2, n3 := len(a), len(b), len(c)
 	w := n3 + 1 // row width of a layer
@@ -77,8 +85,9 @@ func lcs3Len(a, b, c string) int {
 
 // solver holds the tables that are built once for the input string.
 type solver struct {
-	s string
-	n int
+	s   string
+	n   int
+	opt options
 
 	letters []byte    // letters that occur at least 3 times in s
 	index   [256]int  // index[ch] = position of ch in letters, or -1
@@ -98,8 +107,8 @@ type solver struct {
 	stages    int
 }
 
-func newSolver(s string) *solver {
-	sv := &solver{s: s, n: len(s), memo: map[uint64]int32{}}
+func newSolver(s string, opt options) *solver {
+	sv := &solver{s: s, n: len(s), opt: opt, memo: map[uint64]int32{}}
 	n := sv.n
 
 	var count [256]int
@@ -157,16 +166,21 @@ func (sv *solver) candidateCuts() []cut {
 	var cuts []cut
 	for i := 1; i < n; i++ {
 		for j := i + 1; j < n; j++ {
-			// Both cuts sit right after the same letter (the last
-			// letter of X), and that letter must appear again in C.
-			x := sv.index[s[i-1]]
-			if s[i-1] != s[j-1] || x < 0 || sv.pre[x][n] == sv.pre[x][j] {
-				continue
+			if !sv.opt.noCanonical {
+				// Both cuts sit right after the same letter (the last
+				// letter of X), and that letter must appear again in C.
+				x := sv.index[s[i-1]]
+				if s[i-1] != s[j-1] || x < 0 || sv.pre[x][n] == sv.pre[x][j] {
+					continue
+				}
 			}
 			if b := sv.cutBound(i, j); b > 0 {
 				cuts = append(cuts, cut{i, j, b})
 			}
 		}
+	}
+	if sv.opt.noBound {
+		return cuts
 	}
 	// Sort by bound, largest first. Bounds are small integers (at most
 	// upper), so one pass that drops each cut into its bucket is enough.
@@ -226,7 +240,14 @@ func (sv *solver) longest(pa, pb, pc int) int32 {
 // which is fine: such a cut cannot improve the answer.)
 func (sv *solver) solveCut(i, j, target int) int {
 	sv.cutsTried++
+	if sv.opt.noGraph {
+		sv.work += int64(i) * int64(j-i) * int64(sv.n-j)
+		return lcs3Len(sv.s[:i], sv.s[i:j], sv.s[j:])
+	}
 	sv.i, sv.j, sv.target = i, j, target
+	if sv.opt.noPrune {
+		sv.target = 0
+	}
 	clear(sv.memo)
 	return int(sv.longest(0, i, j))
 }
@@ -244,9 +265,15 @@ func (sv *solver) search() (best, bestI, bestJ int) {
 	for gap := 0; ; gap = max(1, 2*gap) {
 		sv.stages++
 		target := max(1, sv.upper-gap)
+		if sv.opt.noPrune {
+			target = 1
+		}
 		first := target
 		for _, c := range cuts {
 			if c.bound < target {
+				if sv.opt.noBound {
+					continue
+				}
 				break // cuts are sorted, so no later cut can reach target
 			}
 			if r := sv.solveCut(c.i, c.j, target); r >= target {
@@ -284,8 +311,8 @@ func (sv *solver) reconstruct(i, j, k int) string {
 // solve returns a longest block X (so X·X·X is a longest cubic
 // subsequence of s), the cut pair it was found at, and the solver with
 // its counters.
-func solve(s string) (x string, i, j int, sv *solver) {
-	sv = newSolver(s)
+func solve(s string, opt options) (x string, i, j int, sv *solver) {
+	sv = newSolver(s, opt)
 	best, i, j := sv.search()
 	if best == 0 {
 		return "", i, j, sv
@@ -305,11 +332,16 @@ func readInput() string {
 
 func main() {
 	csv := flag.Bool("csv", false, "print one CSV row: n,x_len,time_ms,work,heap_mb")
+	var opt options
+	flag.BoolVar(&opt.noCanonical, "no-canonical", false, "try every cut pair")
+	flag.BoolVar(&opt.noBound, "no-bound", false, "do not order cuts by upper bound")
+	flag.BoolVar(&opt.noGraph, "no-graph", false, "use the LCS3 table instead of the match graph")
+	flag.BoolVar(&opt.noPrune, "no-prune", false, "no target pruning or doubling")
 	flag.Parse()
 	s := readInput()
 
 	start := time.Now()
-	x, i, j, sv := solve(s)
+	x, i, j, sv := solve(s, opt)
 	elapsed := time.Since(start)
 
 	if *csv {

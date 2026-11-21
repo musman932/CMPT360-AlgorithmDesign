@@ -97,7 +97,7 @@ func TestKnownCases(t *testing.T) {
 	}
 	for _, tc := range cases {
 		s := tc.s
-		x, _, _, _ := solve(s)
+		x, _, _, _ := solve(s, options{})
 		if len(x) != tc.want {
 			t.Errorf("solve(%q): |X| = %d, want %d", tc.s, len(x), tc.want)
 		}
@@ -114,7 +114,7 @@ func TestMatchesAllCuts(t *testing.T) {
 		s := randomString(rng, n, sigma)
 
 		want := allCutsLCubS(s)
-		x, _, _, _ := solve(s)
+		x, _, _, _ := solve(s, options{})
 		if len(x) != want {
 			t.Fatalf("s=%q: fasterAlgo |X|=%d, all cuts |X|=%d", s, len(x), want)
 		}
@@ -135,7 +135,7 @@ func TestAgainstBrute(t *testing.T) {
 		s := randomString(rng, n, sigma)
 
 		want := bruteLCubS(s)
-		x, _, _, _ := solve(s)
+		x, _, _, _ := solve(s, options{})
 		if len(x) != want {
 			t.Fatalf("s=%q: fasterAlgo |X|=%d, brute force |X|=%d", s, len(x), want)
 		}
@@ -155,7 +155,7 @@ func TestUpperBound(t *testing.T) {
 		{"aaaaaaa", "a", 2}, {"atcgtatgcatgca", "acgt", 4},
 	} {
 		s := tc.s
-		sv := newSolver(s)
+		sv := newSolver(s, options{})
 		if string(sv.letters) != tc.letters || sv.upper != tc.upper {
 			t.Errorf("%q: letters=%q upper=%d, want %q %d", tc.s, sv.letters, sv.upper, tc.letters, tc.upper)
 		}
@@ -163,7 +163,7 @@ func TestUpperBound(t *testing.T) {
 	rng := rand.New(rand.NewSource(18))
 	for trial := 0; trial < 200; trial++ {
 		s := randomString(rng, rng.Intn(31), 1+rng.Intn(5))
-		if sv := newSolver(s); sv.upper < allCutsLCubS(s) {
+		if sv := newSolver(s, options{}); sv.upper < allCutsLCubS(s) {
 			t.Fatalf("s=%q: upper bound %d is below the answer", s, sv.upper)
 		}
 	}
@@ -172,7 +172,7 @@ func TestUpperBound(t *testing.T) {
 // The per-cut bound must never be below the true LCS3 of that cut.
 func TestCutBound(t *testing.T) {
 	s := "aabbaabbaabb"
-	sv := newSolver(s)
+	sv := newSolver(s, options{})
 	if got := sv.cutBound(4, 8); got != 4 { // aabb | aabb | aabb
 		t.Errorf("cutBound(4, 8) = %d, want 4", got)
 	}
@@ -183,7 +183,7 @@ func TestCutBound(t *testing.T) {
 	checked := 0
 	for trial := 0; trial < 60; trial++ {
 		s := randomString(rng, rng.Intn(25), 1+rng.Intn(5))
-		sv := newSolver(s)
+		sv := newSolver(s, options{})
 		for i := 0; i <= len(s); i++ {
 			for j := i; j <= len(s); j++ {
 				if b, l := sv.cutBound(i, j), lcs3Len(s[:i], s[i:j], s[j:]); b < l {
@@ -200,7 +200,7 @@ func TestCutBound(t *testing.T) {
 func TestOrderedCuts(t *testing.T) {
 	rng := rand.New(rand.NewSource(20))
 	s := randomString(rng, 60, 4)
-	sv := newSolver(s)
+	sv := newSolver(s, options{})
 	cuts := sv.candidateCuts()
 	for q := 1; q < len(cuts); q++ {
 		if cuts[q-1].bound < cuts[q].bound {
@@ -220,7 +220,7 @@ func TestNextTable(t *testing.T) {
 	rng := rand.New(rand.NewSource(21))
 	for trial := 0; trial < 100; trial++ {
 		s := randomString(rng, rng.Intn(30), 1+rng.Intn(4))
-		sv := newSolver(s)
+		sv := newSolver(s, options{})
 		for x, ch := range sv.letters {
 			for p := 0; p <= len(s); p++ {
 				want := len(s)
@@ -242,7 +242,7 @@ func TestGraphMatchesTable(t *testing.T) {
 	checked := 0
 	for trial := 0; trial < 80; trial++ {
 		s := randomString(rng, rng.Intn(25), 1+rng.Intn(5))
-		sv := newSolver(s)
+		sv := newSolver(s, options{})
 		for i := 0; i <= len(s); i++ {
 			for j := i; j <= len(s); j++ {
 				want := lcs3Len(s[:i], s[i:j], s[j:])
@@ -261,7 +261,7 @@ func TestGraphWork(t *testing.T) {
 	rng := rand.New(rand.NewSource(23))
 	for _, sigma := range []int{2, 4, 26} {
 		s := randomString(rng, 90, sigma)
-		x, _, _, sv := solve(s)
+		x, _, _, sv := solve(s, options{})
 		_ = x
 		var cells int64 // baseline: sum of |A||B||C| over all cut pairs
 		for i := 0; i <= len(s); i++ {
@@ -281,7 +281,7 @@ func TestTargetPruning(t *testing.T) {
 	var nodesFull, nodesPruned int64
 	for trial := 0; trial < 60; trial++ {
 		s := randomString(rng, 10+rng.Intn(20), 1+rng.Intn(4))
-		sv := newSolver(s)
+		sv := newSolver(s, options{})
 		for i := 1; i < len(s); i++ {
 			for j := i + 1; j < len(s); j++ {
 				want := lcs3Len(s[:i], s[i:j], s[j:])
@@ -316,7 +316,7 @@ func TestStructuredInputs(t *testing.T) {
 			s = boundedString(rng, n, 3+rng.Intn(4))
 		}
 		want := allCutsLCubS(s)
-		x, _, _, _ := solve(s)
+		x, _, _, _ := solve(s, options{})
 		if len(x) != want || !isSubsequence(strings.Repeat(x, 3), s) {
 			t.Fatalf("s=%q: got %q, want length %d", s, x, want)
 		}
@@ -330,7 +330,7 @@ func TestNearCubes(t *testing.T) {
 	rng := rand.New(rand.NewSource(26))
 	for _, d := range []int{0, 3, 12, 30} {
 		s := plantedString(rng, 900+d, 4, 300)
-		best, _, _ := newSolver(s).search()
+		best, _, _ := newSolver(s, options{}).search()
 		if best < 300 {
 			t.Fatalf("d=%d: got %d, want >= 300", d, best)
 		}
@@ -345,10 +345,41 @@ func TestReconstructLarge(t *testing.T) {
 	rng := rand.New(rand.NewSource(27))
 	for _, d := range []int{0, 15} {
 		s := plantedString(rng, 3000+d, 4, 1000)
-		x, i, j, sv := solve(s)
+		x, i, j, sv := solve(s, options{})
 		if len(x) < 1000 || !isSubsequence(strings.Repeat(x, 3), s) {
 			t.Fatalf("d=%d: bad reconstruction, |X|=%d", d, len(x))
 		}
 		t.Logf("n=%d: |X|=%d at cuts (%d,%d), %d graph nodes", len(s), len(x), i, j, sv.nodes)
 	}
+}
+
+// Every combination of switched-off ideas must still be exact.
+func TestAblationFlagsAgree(t *testing.T) {
+	variants := []options{
+		{noCanonical: true}, {noBound: true}, {noGraph: true}, {noPrune: true},
+		{noGraph: true, noPrune: true}, {noBound: true, noPrune: true},
+		{noCanonical: true, noBound: true, noGraph: true, noPrune: true},
+	}
+	rng := rand.New(rand.NewSource(28))
+	const trials = 300
+	for trial := 0; trial < trials; trial++ {
+		n := rng.Intn(41)
+		var s string
+		switch trial % 3 {
+		case 0:
+			s = randomString(rng, n, 1+rng.Intn(6))
+		case 1:
+			s = plantedString(rng, n, 1+rng.Intn(4), rng.Intn(n/3+1))
+		default:
+			s = boundedString(rng, n, 3+rng.Intn(4))
+		}
+		want := allCutsLCubS(s)
+		for _, o := range variants {
+			x, _, _, _ := solve(s, o)
+			if len(x) != want || !isSubsequence(strings.Repeat(x, 3), s) {
+				t.Fatalf("%+v s=%q: got %q, want length %d", o, s, x, want)
+			}
+		}
+	}
+	t.Logf("all %d variants matched on %d strings", len(variants), trials)
 }
