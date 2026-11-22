@@ -46,6 +46,7 @@ type options struct {
 	noBound     bool // do not sort cuts by the letter-count bound
 	noGraph     bool // solve each cut with the LCS3 table instead of the graph
 	noPrune     bool // no target pruning and no target doubling
+	noPairwise  bool // do not use the pairwise-LCS bound
 }
 
 // lcs3Len returns the length of the longest common subsequence of a, b and c.
@@ -340,6 +341,10 @@ func (sv *solver) search() (best, bestI, bestJ int) {
 				}
 				break // cuts are sorted, so no later cut can reach target
 			}
+			if !sv.opt.noPairwise && sv.pairBound(c.i, c.j) < target {
+				sv.pwSkips++
+				continue // this cut cannot reach target
+			}
 			if r := sv.solveCut(c.i, c.j, target); r >= target {
 				best, bestI, bestJ = r, c.i, c.j
 				target = r + 1
@@ -424,5 +429,7 @@ func main() {
 	fmt.Printf("cube:   %s (length %d)\n", strings.Join([]string{x, x, x}, "·"), 3*len(x))
 	fmt.Printf("search: upper bound %d, %d stages, %d cuts solved, %d graph nodes\n",
 		sv.upper, sv.stages, sv.cutsTried, sv.nodes)
+	fmt.Printf("bounds: %d cuts skipped by the pairwise-LCS bound (%d LCS cells)\n",
+		sv.pwSkips, sv.pwCells)
 	fmt.Printf("time:   %v\n", elapsed)
 }

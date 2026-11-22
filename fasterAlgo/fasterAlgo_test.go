@@ -4,6 +4,7 @@ import (
 	"math/rand"
 	"strings"
 	"testing"
+	"time"
 )
 
 // allCutsLCubS is the baseline's unrestricted cut loop, kept here as a
@@ -428,4 +429,47 @@ func TestPairBound(t *testing.T) {
 		}
 	}
 	t.Logf("LCS3 <= pairwise bound on %d cuts; tighter than the letter-count bound on %d", checked, tighter)
+}
+
+// With the pairwise bound on, the answer must still be optimal.
+func TestPairwiseExact(t *testing.T) {
+	rng := rand.New(rand.NewSource(30))
+	const trials = 300
+	for trial := 0; trial < trials; trial++ {
+		n := rng.Intn(46)
+		var s string
+		switch trial % 3 {
+		case 0:
+			s = randomString(rng, n, 1+rng.Intn(6))
+		case 1:
+			s = plantedString(rng, n, 1+rng.Intn(4), rng.Intn(n/3+1))
+		default:
+			s = boundedString(rng, n, 3+rng.Intn(4))
+		}
+		want := allCutsLCubS(s)
+		x, _, _, _ := solve(s, options{})
+		if len(x) != want || !isSubsequence(strings.Repeat(x, 3), s) {
+			t.Fatalf("s=%q: got %q, want length %d", s, x, want)
+		}
+	}
+	t.Logf("matched all cuts on %d strings with the pairwise bound on", trials)
+}
+
+// Time with and without the pairwise bound on two kinds of input.
+func TestPairwiseEffect(t *testing.T) {
+	inputs := []struct {
+		name string
+		s    string
+	}{
+		{"random n=150 sigma=4", randomString(rand.New(rand.NewSource(31)), 150, 4)},
+		{"bounded n=270 t=3   ", boundedString(rand.New(rand.NewSource(32)), 270, 3)},
+	}
+	for _, in := range inputs {
+		for _, off := range []bool{true, false} {
+			start := time.Now()
+			x, _, _, sv := solve(in.s, options{noPairwise: off})
+			t.Logf("%s pairwise off=%-5v |X|=%2d  %4d cuts solved  %6d skipped  %9d LCS cells  %v",
+				in.name, off, len(x), sv.cutsTried, sv.pwSkips, sv.pwCells, time.Since(start).Round(time.Microsecond))
+		}
+	}
 }
