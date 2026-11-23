@@ -28,6 +28,8 @@
 //     pieces, so |X| <= min(LCS(A,B), LCS(A,C), LCS(B,C)). Unlike the
 //     letter counts, this bound sees the ORDER of the letters. A cut whose
 //     pairwise bound is below the target is skipped without a graph search.
+//     Rows of the bound are only built while the work spent on them is no
+//     more than the work spent on the graph search.
 package main
 
 import (
@@ -341,7 +343,12 @@ func (sv *solver) search() (best, bestI, bestJ int) {
 				}
 				break // cuts are sorted, so no later cut can reach target
 			}
-			if !sv.opt.noPairwise && sv.pairBound(c.i, c.j) < target {
+			// Balance rule: build pairwise rows only while the bound work so
+			// far is no more than the graph work so far. Where the graph is
+			// cheap (rare letters, near-cubes) the bound would cost more
+			// than it saves, and this keeps its overhead below the search.
+			usePairwise := !sv.opt.noPairwise && sv.pwCells <= sv.work
+			if usePairwise && sv.pairBound(c.i, c.j) < target {
 				sv.pwSkips++
 				continue // this cut cannot reach target
 			}
