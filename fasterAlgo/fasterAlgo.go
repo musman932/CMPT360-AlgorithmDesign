@@ -413,6 +413,7 @@ func main() {
 	flag.BoolVar(&opt.noBound, "no-bound", false, "do not order cuts by upper bound")
 	flag.BoolVar(&opt.noGraph, "no-graph", false, "use the LCS3 table instead of the match graph")
 	flag.BoolVar(&opt.noPrune, "no-prune", false, "no target pruning or doubling")
+	flag.BoolVar(&opt.noPairwise, "no-pairwise", false, "do not use the pairwise-LCS bound")
 	flag.Parse()
 	s := readInput()
 

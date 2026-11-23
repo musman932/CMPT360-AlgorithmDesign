@@ -358,8 +358,9 @@ func TestReconstructLarge(t *testing.T) {
 func TestAblationFlagsAgree(t *testing.T) {
 	variants := []options{
 		{noCanonical: true}, {noBound: true}, {noGraph: true}, {noPrune: true},
-		{noGraph: true, noPrune: true}, {noBound: true, noPrune: true},
-		{noCanonical: true, noBound: true, noGraph: true, noPrune: true},
+		{noPairwise: true}, {noGraph: true, noPrune: true}, {noBound: true, noPrune: true},
+		{noBound: true, noPairwise: true}, {noGraph: true, noPairwise: true},
+		{noCanonical: true, noBound: true, noGraph: true, noPrune: true, noPairwise: true},
 	}
 	rng := rand.New(rand.NewSource(28))
 	const trials = 300
