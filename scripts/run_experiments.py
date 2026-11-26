@@ -14,6 +14,7 @@ Experiments:
   planted  random strings vs strings with a planted cube (n = 120, sigma = 4)
   bounded  every letter occurs exactly t times (the k column holds t)
   nearcube a cube with d = n - 3k extra letters inserted (sigma = 4)
+  ablation fasterAlgo with one idea switched off at a time (n = 120)
 """
 
 import argparse
@@ -29,7 +30,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import gen  # noqa: E402  (scripts/gen.py)
 
 FIELDS = ["algo", "experiment", "type", "n", "sigma", "k", "seed",
-          "x_len", "time_ms", "dp_cells", "heap_mb"]
+          "x_len", "time_ms", "dp_cells", "heap_mb", "variant"]
 TIMEOUT_S = 120  # a single run longer than this is recorded as a timeout
 
 
@@ -55,10 +56,10 @@ def make_input(kind, n, sigma, seed, k=None):
     raise ValueError(kind)
 
 
-def run_one(exe, s):
+def run_one(exe, s, flags=()):
     """Run the binary on s. Returns the parsed CSV fields, or None on timeout."""
     try:
-        out = subprocess.run([str(exe), "-csv"], input=s + "\n", capture_output=True,
+        out = subprocess.run([str(exe), "-csv", *flags], input=s + "\n", capture_output=True,
                              text=True, timeout=TIMEOUT_S, check=True).stdout
     except subprocess.TimeoutExpired:
         return None
@@ -146,6 +147,34 @@ def exp_nearcube(exe, algo, seeds):
     return run_grid(exe, algo, "nearcube", configs, seeds)
 
 
+def exp_ablation(exe, algo, seeds):
+    """Experiment 6: what each idea contributes. Runs the baseline, then
+    fasterAlgo with one idea switched off at a time, then with all on."""
+    base = build("baseline")
+    variants = [("baseline", base, []),
+                ("no canonical cuts", exe, ["-no-canonical"]),
+                ("no bound ordering", exe, ["-no-bound"]),
+                ("no match graph", exe, ["-no-graph"]),
+                ("no target pruning", exe, ["-no-prune"]),
+                ("no pairwise bound", exe, ["-no-pairwise"]),
+                ("all five ideas", exe, [])]
+    configs = [{"type": "random", "n": 150, "sigma": 4, "k": None},
+               {"type": "random", "n": 120, "sigma": 26, "k": None},
+               {"type": "planted", "n": 120, "sigma": 4, "k": 30}]
+    rows = []
+    for cfg in configs:
+        for name, binary, flags in variants:
+            for seed in range(1, seeds + 1):
+                s = make_input(cfg["type"], cfg["n"], cfg["sigma"], seed, cfg["k"])
+                res = run_one(binary, s, flags)
+                rows.append({"algo": algo, "experiment": "ablation", "type": cfg["type"],
+                             "sigma": cfg["sigma"], "k": "" if cfg["k"] is None else cfg["k"],
+                             "seed": seed, "variant": name, **res})
+                print(f"  {cfg['type']:8s} sigma={cfg['sigma']:2d} {name:18s} seed={seed}  "
+                      f"|X|={res['x_len']:3d}  time={res['time_ms']:9.3f} ms  work={res['dp_cells']}")
+    return rows
+
+
 EXPERIMENTS = {
     "smoke": exp_smoke,
     "n": exp_n,
@@ -153,6 +182,7 @@ EXPERIMENTS = {
     "planted": exp_planted,
     "bounded": exp_bounded,
     "nearcube": exp_nearcube,
+    "ablation": exp_ablation,
 }
 
 
