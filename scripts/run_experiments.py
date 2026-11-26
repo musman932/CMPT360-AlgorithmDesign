@@ -94,6 +94,8 @@ def exp_smoke(exe, algo, seeds):
 def exp_n(exe, algo, seeds):
     """Experiment 1: how runtime grows with n (expect slope ~5 on log-log)."""
     sizes = [10, 20, 30, 40, 60, 80, 100, 120, 150, 180, 210]
+    if algo == "fasterAlgo":
+        sizes += [250, 300, 350, 400]  # out of the baseline's reach
     configs = [{"type": "random", "n": n, "sigma": 4, "k": None} for n in sizes]
     return run_grid(exe, algo, "n", configs, seeds)
 
