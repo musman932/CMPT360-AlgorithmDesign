@@ -12,6 +12,7 @@ Experiments:
   n        runtime vs string length n             (sigma = 4)
   sigma    runtime and |X| vs alphabet size sigma  (n = 120)
   planted  random strings vs strings with a planted cube (n = 120, sigma = 4)
+  bounded  every letter occurs exactly t times (the k column holds t)
 """
 
 import argparse
@@ -48,6 +49,8 @@ def make_input(kind, n, sigma, seed, k=None):
         return gen.gen_dna(n, rng)
     if kind == "planted":
         return gen.gen_planted(n, n // 6 if k is None else k, sigma, rng)
+    if kind == "bounded":  # here k is t, the number of copies of each letter
+        return gen.gen_bounded(n, k, rng)
     raise ValueError(kind)
 
 
@@ -118,11 +121,22 @@ def exp_planted(exe, algo, seeds):
     return run_grid(exe, algo, "planted", configs, seeds)
 
 
+def exp_bounded(exe, algo, seeds):
+    """Experiment 4: every letter occurs exactly t times. First t = 3 with
+    growing n, then n = 180 with growing t. sigma is n / t."""
+    configs = [{"type": "bounded", "n": n, "sigma": n // 3, "k": 3}
+               for n in (60, 120, 180, 240, 270)]
+    configs += [{"type": "bounded", "n": 180, "sigma": 180 // t, "k": t}
+                for t in (4, 6, 9, 12, 20)]
+    return run_grid(exe, algo, "bounded", configs, seeds)
+
+
 EXPERIMENTS = {
     "smoke": exp_smoke,
     "n": exp_n,
     "sigma": exp_sigma,
     "planted": exp_planted,
+    "bounded": exp_bounded,
 }
 
 
