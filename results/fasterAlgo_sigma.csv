@@ -1,0 +1,16 @@
+algo,experiment,type,n,sigma,k,seed,x_len,time_ms,dp_cells,heap_mb
+fasterAlgo,sigma,random,120,2,,1,30,3.982,192966,3.72
+fasterAlgo,sigma,random,120,2,,2,25,4.572,231638,3.72
+fasterAlgo,sigma,random,120,2,,3,27,5.868,278588,3.72
+fasterAlgo,sigma,random,120,4,,1,22,5.439,350288,3.72
+fasterAlgo,sigma,random,120,4,,2,17,5.994,421580,3.72
+fasterAlgo,sigma,random,120,4,,3,19,8.836,576512,3.72
+fasterAlgo,sigma,random,120,8,,1,15,4.423,370024,3.72
+fasterAlgo,sigma,random,120,8,,2,12,3.632,317368,3.72
+fasterAlgo,sigma,random,120,8,,3,14,7.262,453480,3.72
+fasterAlgo,sigma,random,120,16,,1,9,1.306,140730,3.72
+fasterAlgo,sigma,random,120,16,,2,8,1.343,153536,3.72
+fasterAlgo,sigma,random,120,16,,3,10,2.142,197790,3.72
+fasterAlgo,sigma,random,120,26,,1,7,0.729,70980,3.72
+fasterAlgo,sigma,random,120,26,,2,9,1.51,134925,3.72
+fasterAlgo,sigma,random,120,26,,3,6,0.714,72072,3.72
