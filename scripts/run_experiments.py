@@ -13,6 +13,7 @@ Experiments:
   sigma    runtime and |X| vs alphabet size sigma  (n = 120)
   planted  random strings vs strings with a planted cube (n = 120, sigma = 4)
   bounded  every letter occurs exactly t times (the k column holds t)
+  nearcube a cube with d = n - 3k extra letters inserted (sigma = 4)
 """
 
 import argparse
@@ -131,12 +132,27 @@ def exp_bounded(exe, algo, seeds):
     return run_grid(exe, algo, "bounded", configs, seeds)
 
 
+def exp_nearcube(exe, algo, seeds):
+    """Experiment 5: near-cubes. A planted cube with |X| = k plus
+    d = n - 3k random letters. First n = 120 with growing d (both
+    algorithms), then d = 30 with growing n (fasterAlgo only: the
+    baseline cannot finish these)."""
+    n, sigma = 120, 4
+    configs = [{"type": "planted", "n": n, "sigma": sigma, "k": (n - d) // 3}
+               for d in (0, 6, 12, 24, 48, 72)]
+    if algo == "fasterAlgo":
+        configs += [{"type": "planted", "n": big, "sigma": sigma, "k": (big - 30) // 3}
+                    for big in (300, 600, 1200, 2400)]
+    return run_grid(exe, algo, "nearcube", configs, seeds)
+
+
 EXPERIMENTS = {
     "smoke": exp_smoke,
     "n": exp_n,
     "sigma": exp_sigma,
     "planted": exp_planted,
     "bounded": exp_bounded,
+    "nearcube": exp_nearcube,
 }
 
 
