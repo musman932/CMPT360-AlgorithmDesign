@@ -4,9 +4,10 @@
 Usage:
   python3 scripts/plot.py
 
-Writes figures/fig1_runtime_vs_n.png, fig2_sigma.png, fig3_planted.png.
-Each algorithm that has a results file is drawn as its own series, so the
-same script works once fasterAlgo results exist.
+Writes figures/fig1_runtime_vs_n.png, fig2_sigma.png, fig3_planted.png,
+fig4_bounded.png, fig5_nearcube.png and fig6_ablation.png.
+Each algorithm that has a results file is drawn as its own series; a
+figure is skipped if its results file does not exist yet.
 """
 
 from pathlib import Path
@@ -140,11 +141,112 @@ def fig_planted():
     plt.close(fig)
 
 
+def mean_time(d, by):
+    """Mean running time per value of `by`, floored at 1 microsecond so
+    that very fast runs can still be drawn on a log axis."""
+    g = d.groupby(by, as_index=False)["time_ms"].mean()
+    g["time_ms"] = g.time_ms.clip(lower=0.001)
+    return g
+
+
+def fig_bounded():
+    """Every letter occurs exactly t times (the k column holds t)."""
+    df = load("bounded")
+    if df.empty:
+        return
+    fig, (ax_n, ax_t) = plt.subplots(1, 2, figsize=(7.5, 3.2))
+    for algo in [a for a in ALGOS if a in set(df.algo)]:
+        d = df[df.algo == algo]
+        style = dict(marker=MARKERS[algo], markersize=5, linewidth=2,
+                     color=COLORS[algo], label=algo)
+        by_n = mean_time(d[d.k == 3], "n")
+        ax_n.plot(by_n.n, by_n.time_ms, **style)
+        if len(by_n) >= 2:
+            slope = np.polyfit(np.log10(by_n.n), np.log10(by_n.time_ms), 1)[0]
+            print(f"{algo}: bounded t=3, fitted log-log slope: {slope:.2f}")
+        by_t = mean_time(d[d.n == 180], "k")
+        ax_t.plot(by_t.k, by_t.time_ms, **style)
+    ax_n.set(xscale="log", yscale="log", xlabel="string length n (log scale)",
+             ylabel="running time, ms (log scale)", title="(a) t = 3, growing n")
+    ax_t.set(yscale="log", xlabel="copies of each letter, t",
+             ylabel="running time, ms (log scale)", title="(b) n = 180, growing t")
+    ax_n.legend()
+    fig.suptitle("Figure 4: every letter occurs exactly t times")
+    fig.tight_layout()
+    fig.savefig(FIGURES / "fig4_bounded.png")
+    plt.close(fig)
+
+
+def fig_nearcube():
+    """A planted cube with d = n - 3k extra letters."""
+    df = load("nearcube")
+    if df.empty:
+        return
+    df["d"] = df.n - 3 * df.k
+    fig, (ax_d, ax_n) = plt.subplots(1, 2, figsize=(7.5, 3.2))
+    for algo in [a for a in ALGOS if a in set(df.algo)]:
+        d = df[df.algo == algo]
+        style = dict(marker=MARKERS[algo], markersize=5, linewidth=2,
+                     color=COLORS[algo], label=algo)
+        by_d = mean_time(d[d.n == 120], "d")
+        ax_d.plot(by_d.d, by_d.time_ms, **style)
+        by_n = mean_time(d[(d.d == 30) & (d.n > 120)], "n")
+        if not by_n.empty:
+            ax_n.plot(by_n.n, by_n.time_ms, **style)
+    ax_d.set(yscale="log", xlabel="extra letters d = n - 3k",
+             ylabel="running time, ms (log scale)", title="(a) n = 120, growing d")
+    ax_n.set(xscale="log", yscale="log", xlabel="string length n (log scale)",
+             ylabel="running time, ms (log scale)",
+             title="(b) d = 30, growing n (baseline cannot run)")
+    ax_d.legend()
+    fig.suptitle("Figure 5: near-cubes (σ = 4)")
+    fig.tight_layout()
+    fig.savefig(FIGURES / "fig5_nearcube.png")
+    plt.close(fig)
+
+
+def fig_ablation():
+    """fasterAlgo with one idea switched off at a time."""
+    path = RESULTS / "fasterAlgo_ablation.csv"
+    if not path.exists():
+        return
+    df = pd.read_csv(path)
+    df["input"] = np.where(df.type == "random",
+                           "random, n = " + df.n.astype(str) + ", σ = " + df.sigma.astype(str),
+                           "planted, k = " + df.k.fillna(0).astype(int).astype(str))
+    inputs = list(dict.fromkeys(df.input))
+    variants = list(dict.fromkeys(df.variant))
+    shades = ["#52514e", "#f7cdbb", "#f4b59b", "#f09a78", "#ed8456", "#eb7545", COLORS["fasterAlgo"]]
+    shades[0] = COLORS["baseline"]
+    width = 0.8 / len(variants)
+    x = np.arange(len(inputs))
+
+    fig, ax = plt.subplots(figsize=(7.5, 3.4))
+    for i, v in enumerate(variants):
+        d = (df[df.variant == v].groupby("input")["time_ms"].mean()
+             .clip(lower=0.001).reindex(inputs))
+        off = x + (i - (len(variants) - 1) / 2) * width
+        ax.bar(off, d, width * 0.9, color=shades[i % len(shades)], label=v)
+        print("ablation", v, {k: round(val, 3) for k, val in d.items()})
+    ax.set_yscale("log")
+    ax.set_xticks(x, inputs)
+    ax.grid(axis="x", visible=False)
+    ax.set_ylabel("running time, ms (log scale)")
+    ax.set_title("Figure 6: fasterAlgo with one idea switched off")
+    ax.legend(fontsize=7, ncol=3, loc="upper center", bbox_to_anchor=(0.5, -0.12))
+    fig.tight_layout()
+    fig.savefig(FIGURES / "fig6_ablation.png")
+    plt.close(fig)
+
+
 def main():
     FIGURES.mkdir(exist_ok=True)
     fig_runtime_vs_n()
     fig_sigma()
     fig_planted()
+    fig_bounded()
+    fig_nearcube()
+    fig_ablation()
     print(f"figures written to {FIGURES.relative_to(ROOT)}/")
 
 
