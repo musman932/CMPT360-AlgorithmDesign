@@ -5,6 +5,21 @@ Given a sequence S, find a longest subsequence of the form X·X·X.
 Example: for `S = atcgtatgcatgca` the optimal cube has length 9,
 for example `atg·atg·atg`.
 
+## Quick start
+
+Needs Go 1.23.4 or newer (see `go.mod`); there are no third-party Go
+packages. From this folder:
+
+```bash
+go run ./baseline   < data/handout_example.txt   # baseline, O(n^5)
+go run ./fasterAlgo < data/handout_example.txt   # faster exact algorithm
+go test ./baseline ./fasterAlgo                  # all correctness tests (a few seconds)
+```
+
+Any string can also be passed directly, e.g. `go run ./fasterAlgo tagctagctagc`.
+The Python scripts below are only needed to rerun the experiments
+(`pip install -r requirements.txt`).
+
 ## Repository layout
 
 | Path | Contents |
@@ -17,14 +32,14 @@ for example `atg·atg·atg`.
 | `scripts/run_experiments.py` | Timing harness, one CSV per experiment |
 | `scripts/plot.py` | Figures from the CSV files |
 | `scripts/find_limit.py` | Largest n solvable within a time limit |
+| `scripts/compare.py` | Checks both programs give the same \|X\| on shared inputs; prints speed-ups |
 | `data/` | Sample inputs |
-| `results/`, `figures/` | Experiment output and plots |
-| `report/` | Report source |
+| `results/`, `figures/` | Experiment output used in the report, and plots |
 
 ## Requirements
 
-- Go 1.21 or newer
-- Python 3 (for the scripts)
+- Go 1.23.4 or newer
+- Python 3 with matplotlib, pandas and numpy (only for the experiment scripts)
 
 ## Running the baseline
 
@@ -131,6 +146,7 @@ python3 scripts/run_experiments.py nearcube --algo fasterAlgo   # cube + d extra
 python3 scripts/run_experiments.py ablation --algo fasterAlgo   # one idea off at a time
 python3 scripts/plot.py                                         # figures/fig1..fig6
 python3 scripts/find_limit.py --algo fasterAlgo --limit 60      # largest n in 60 s
+python3 scripts/compare.py                                      # same answers + speed-ups
 ```
 
 On Windows use `python` instead of `python3`.
