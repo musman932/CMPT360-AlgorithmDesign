@@ -4,7 +4,7 @@
 %  Figures in figs/ are made by make_figs.py from ../results/*.csv.
 % ======================================================================
 \documentclass[10pt,twocolumn,letterpaper]{article}
-\usepackage[margin=0.7in,columnsep=0.25in]{geometry}
+\usepackage[margin=0.65in,columnsep=0.25in]{geometry}
 \usepackage{mathptmx}            % Times text and maths
 \usepackage[scaled=0.92]{helvet}
 \usepackage{courier}
@@ -16,6 +16,7 @@
 \usepackage{titlesec}
 \usepackage[expansion=false]{microtype}
 \usepackage{xcolor}
+\usepackage{tikz}
 \usepackage{float}
 \usepackage[hidelinks]{hyperref}
 
@@ -59,48 +60,30 @@
 
 \begin{document}
 \maketitle
+% Use a larger body font in the main report; preserve appendix typography.
+\makeatletter
+\let\originalnormalsize\normalsize
+\renewcommand{\normalsize}{\originalnormalsize\@setfontsize\normalsize{11}{13.2}}
+\makeatother
+\normalsize
 
 % ======================================================================
-\begin{abstract}
-\noindent
-Given a string $S$ of length $n$, the Longest Cubic Subsequence (LCubS)
-problem asks for a longest subsequence of the form $\cube{X}$. Two cuts split
-$S$ into three pieces, and the best $X$ is a longest common subsequence of the
-pieces; trying every cut gives an exact $\Theta(n^5)$ baseline. I study two
-structural parameters under which most of this work is wasted. When letters
-repeat rarely, \emph{canonical cuts} (only cuts right after two copies of the
-same letter) and an \emph{earliest-copy match graph} make the running time
-depend on how often letters occur: $O(t^2n^3\log n)$ when every letter occurs
-$t$ times, so $O(n^3\log n)$ for $t=3$. When $S$ is a cube with $d$ extra
-letters, \emph{searching down from an upper bound with target pruning} gives
-$O(\sigma n^2+\sigma nd^4\log d)$. I prove both algorithms exact, follow the
-bounds as the parameters are relaxed, and show that both meet the same
-obstacle on random small-alphabet strings, where the exponent stays 5. In
-experiments the program matched the baseline on all 111 shared inputs, was
-up to $20{,}000\times$ faster on structured inputs (fitted slopes 1.5--1.6
-against 4.7), and 53--66$\times$ faster on random 4-letter strings with the
-same slope.
-\end{abstract}
 
-% ======================================================================
-\section{Introduction}
-A subsequence keeps characters of $S$ in order and may skip any of them. A
-\emph{cube} is a string $\cube{X}$; the empty string is a cube. For
-$S=\texttt{atcgtatgcatgca}$ (the handout example) an optimal answer is
-$X=\texttt{tca}$, giving a cube of length 9 (Fig.~\ref{fig:example}).
-Throughout, $S=s_0s_1\cdots s_{n-1}$, $\sigma$ is the alphabet size, $f_x$ is
-the number of copies of letter $x$ in $S$, and for cuts $0\le i\le j\le n$ the
-\emph{pieces} are $A=S[0..i)$, $B=S[i..j)$, $C=S[j..n)$.
+\section{Problem description}
+The Longest Cubic Subsequence problem asks for the longest sequence $X$ such that $X\cdot X\cdot X$ is a subsequence of a given string $S$ of length $n$. A subsequence keeps the original order but may skip characters. The three copies must use disjoint positions, and maximizing $|X|$ also maximizes the total length $3|X|$.
 
-For two copies (squares) the problem is solvable in $O(n^2)$
-time~\cite{kosowski}, but for cubes the best known bound is still the
-$O(n^5)$ cut-and-LCS method~\cite{wangzhu,lafond}. I therefore do not aim for
-a better worst case. Instead I ask: \emph{how much of the $n^5$ work can be
-removed without losing exactness, on which inputs does this change the growth
-rate, and what stops it on the others?} The implementation is in Go; the
-repository and reproduction commands are in Appendix~\ref{app:repo}.
+For the handout example $S=\texttt{atcgtatgcatgca}$, one optimal answer is $X=\texttt{tca}$, giving a cube of length 9. The empty string is a valid answer if no character occurs three times. I implemented the baseline and faster solver in Go; the repository and reproduction commands are in Appendix~\ref{app:repo}.
 
-\begin{figure}[h]
+The standard cut-and-LCS approach for three copies takes $O(n^5)$ time~\cite{wangzhu,lafond}, whereas the two-copy problem can be solved in $O(n^2)$ time~\cite{kosowski}. The goal here is to reduce the work on structured inputs without sacrificing correctness. The faster algorithm combines three main ideas: fewer cuts, fewer states per cut, and pruning based on an upper bound.
+
+\section{Baseline implementation}
+\subsection{Algorithm description}
+My baseline uses dynamic programming. First, divide $S$ into three consecutive pieces using two cuts $i,j$, with $0\le i\le j\le n$:
+\[
+ A=S[0..i),\quad B=S[i..j),\quad C=S[j..n).
+\]
+Each piece must contain one copy of $X$. Therefore the best answer for a fixed cut is the longest common subsequence of all three pieces (LCS3). The baseline tries every interior pair of cuts and keeps the one with the largest LCS3 length.
+\begin{figure}[H]
 \centering\small
 $\underbrace{\texttt{a\textbf{tc}gt\textbf{a}}}_{A}\;
  \underbrace{\texttt{\textbf{t}g\textbf{ca}}}_{B}\;
@@ -108,339 +91,174 @@ $\underbrace{\texttt{a\textbf{tc}gt\textbf{a}}}_{A}\;
 \caption{Cuts $i=6$, $j=10$ found by \fa{} on the handout example. $X=\texttt{tca}$
 (bold) is common to all three pieces. Both cuts sit right after an
 \texttt{a}, the last letter of $X$, and \texttt{a} occurs again in $C$: this
-is a \emph{canonical} cut (Lemma~\ref{lem:canon}).}
+is a \emph{canonical} cut.}
 \label{fig:example}
 \end{figure}
 
-% ======================================================================
-\section{Baseline algorithm}
-\paragraph{Overview.} Any cube in $S$ can be separated by two cuts into three
-pieces, one copy of $X$ in each, and conversely. The baseline tries all
-$O(n^2)$ cut pairs, computes the three-string LCS (LCS3) of the pieces with the
-textbook DP~\cite{clrs}, and keeps the best. It is exact, uses $O(n^2)$ memory
-to find $|X|$, and solves $n\approx 350$ within a minute. Its limitation is that
-it does $\Theta(n^5)$ work on \emph{every} input, whatever its structure.
 
-\paragraph{Algorithm.} For one cut, $L[a][b][c]$ is the LCS3 length of the
-prefixes $A_{1..a},B_{1..b},C_{1..c}$, with $L=0$ if an index is 0, and
+For each cut, extend the standard two-string LCS DP~\cite{clrs} to three strings. Let $L[a,b,c]$ be the best length using the first $a,b,c$ characters of the three pieces. If any index is zero, $L=0$. If the last characters match,
 \[
-L[a][b][c]=L[a{-}1][b{-}1][c{-}1]+1\quad\text{if }A_a=B_b=C_c,
+L[a,b,c]=1+L[a-1,b-1,c-1].
 \]
-and otherwise
+Otherwise, at least one of the three last characters can be skipped:
 \[
-L[a][b][c]=\max\{L[a{-}1][b][c],\,L[a][b{-}1][c],\,L[a][b][c{-}1]\}.
+\begin{split}
+L[a,b,c]=\max\{&L[a-1,b,c],L[a,b-1,c],\\
+ &L[a,b,c-1]\}.
+\end{split}
 \]
-Layer $a$ depends only on layer $a{-}1$, so two layers suffice. After the best
-cut $(i^*,j^*)$ is known, its full table is rebuilt once and $X$ is recovered
-by the usual traceback.
+\subsection{Proof of correctness}
+Every common subsequence of $A,B,C$ gives a cube in $S$ because the three pieces occur in order. Conversely, any nonempty cube in $S$ can be separated by placing cuts immediately after its first and second copies. Therefore at least one cut contains an optimal solution. The DP recurrence is correct because matching last characters can be included in some optimal solution, and otherwise at least one last character is not used. Taking the maximum over cuts gives the optimum.
 
-\begin{lemma}\label{lem:cuts}
-$\max\{|X|:\cube{X}\text{ is a subsequence of }S\}=\max_{i\le j}\LCS(A,B,C)$.
-\end{lemma}
-\begin{proof}
-($\ge$) A common subsequence of $A,B,C$ can be embedded in each piece; the
-pieces are consecutive, so the three embeddings form $\cube{X}$ in $S$.
-($\le$) Let $\cube{X}$, $|X|=k\ge1$, use positions $p_1<\dots<p_{3k}$. Cut at
-$i=p_k+1$, $j=p_{2k}+1$: copy $r$ of $X$ lies in piece $r$.
-\end{proof}
+\subsection{Time and space complexity}
+There are $O(n^2)$ possible cut pairs. The DP for each cut fills $i(j-i)(n-j)$ non-boundary cells, at most $O(n^3)$. Thus the upper bound is $O(n^5)$. For a lower bound, there are $\Theta(n^2)$ cuts with all three pieces of length $\Theta(n)$, so the baseline necessarily fills $\Theta(n^5)$ cells. Its running time is therefore
+\[\boxed{\Theta(n^5)}.\]
+The length calculation needs only the current and previous DP layers ($O(n^2)$ memory). After selecting the best cut, the full table is rebuilt once to recover $X$ by traceback, taking $O(n^3)$ time and space. For the handout cut in Fig.~\ref{fig:example}, there are $6\cdot4\cdot4=96$ non-boundary DP states for that one cut.
 
-The recurrence is correct for the same reason as two-string LCS: if the three
-last letters are equal some optimum uses them, otherwise one of them is unused
-and can be dropped. By Lemma~\ref{lem:cuts} the baseline is exact.
+The baseline is exact but does the same number of DP updates for strings of the same length, regardless of whether their characters repeat often or rarely. This motivates the first two improvements.
 
-\begin{theorem}\label{thm:base}
-The baseline runs in $\Theta(n^5)$ time on every input of length $n$, uses
-$O(n^2)$ space to find $|X|$ and $O(n^3)$ space to recover $X$.
-\end{theorem}
-\begin{proof}
-The DP for cut $(i,j)$ fills $i(j{-}i)(n{-}j)$ cells, and
-$\sum_{0\le i\le j\le n} i(j-i)(n-j)=\binom{n+2}{5}=\frac{n^5}{120}+O(n^4)$:
-choose one letter in each piece and the two cut slots, i.e.\ 5 of $n+2$
-ordered slots. Per-cut set-up is $O(n^2)$, $O(n^4)$ in total; the single
-traceback table has at most $(\frac{n}{3}+1)^3$ entries.
-\end{proof}
+\section{Faster algorithm}
+\subsection{Idea 1: canonical cuts}
+\textbf{Algorithm description.} The baseline tries many cuts that are unnecessary. If an optimal cube is $X\cdot X\cdot X$, all three copies end with the same character. I can choose the first two cuts immediately after the last character of their respective copies. Therefore I only need cut pairs where $S[i-1]=S[j-1]$ and that character occurs again after the second cut. For example, in Fig.~\ref{fig:example}, both cuts follow an \texttt{a} and a third \texttt{a} appears in $C$. Only 8 of the 78 interior cut pairs remain in this example.
 
-% ======================================================================
-\section{Faster algorithms for structured inputs}
-The baseline does the same $\Theta(n^5)$ work whether $S$ is random or almost
-a perfect cube. I look for input classes where that work is mostly wasted,
-the way a maze problem becomes easier on narrow grids or bounded-degree
-graphs. I use two structural parameters, each with its own algorithmic idea:
-\begin{itemize}
-\item \textbf{how often letters repeat}, measured by the occurrence counts
-$f_x$ (bounded occurrences, Section~\ref{sec:bounded}); and
-\item \textbf{how far $S$ is from a cube}, measured by the number $d$ of
-letters outside an embedded cube (near-cubes, Section~\ref{sec:near}).
-\end{itemize}
-Both algorithms are one program, \fa{}: it is exact on every input, and on
-each class its running time drops to the bound proved for that class.
-Section~\ref{sec:general} follows both parameters as they are relaxed and
-shows where the method stops working. Table~\ref{tab:ideas} separates the
-standard parts from the contributions of this project.
+Characters occurring fewer than three times cannot belong to $X$; the implementation excludes them from matching but keeps the original string and indices intact. Prefix counts allow the third-occurrence check in constant time.
 
-\begin{table}[t]
+\textbf{Correctness (Lemma~\ref{lem:canon}; full statements of all lemmas in Appendix~\ref{app:proofs}).} Let an optimal cube use positions $p_1<\dots<p_{3k}$. The cut $i=p_k+1$, $j=p_{2k}+1$ places one copy in each piece, so it is optimal (Section~2.2). Positions $p_k$ and $p_{2k}$ both hold the last letter of $X$, so $S[i-1]=S[j-1]$, and position $p_{3k}\ge j$ holds that letter again. This optimal cut is therefore canonical. Restricting the search only removes cuts, so it can never create an invalid answer.
+
+\textbf{Time complexity.} Let $K$ be the number of canonical cuts, and $f_x$ the frequency of character $x$. Scanning all pairs takes $O(n^2)$ time. There are at most $\sum_x\binom{f_x}{2}$ equal-character pairs, so $K\le\frac12\sum_x f_x^2$. If we still solve each cut using the original DP, the cost is
+\[\boxed{O(n^2+Kn^3)}.\]
+For a string where every character occurs exactly three times, each character gives at most one canonical cut, so $K\le n/3$ and the bound becomes $O(n^4)$. If every character occurs $t\ge3$ times, then $K=O(nt)$ and the bound is $O(n^2+tn^4)$. In the worst case $K=O(n^2)$, so Idea 1 alone does not improve the general worst-case order. Its advantage is reducing the number of cuts, not the cost per cut.
+
+\subsection{Idea 2: match graph}
+\textbf{Algorithm description.} Even after removing cuts, the DP checks every combination of three positions. Many of these states are used only to skip letters. Instead, I use a directed graph that jumps directly to the next matching character in all three pieces.
+
+A node $(p_a,p_b,p_c)$ records the next available position in each piece, using indices in the original string. The start node is $(0,i,j)$. For each eligible character $x$, find its earliest occurrence at or after each of these positions. If all three occur within their respective pieces, create an edge labelled $x$ to the positions immediately after them. A precomputed next-occurrence table makes each lookup constant time.
+
+All edges move positions forward, so the graph has no cycles. The best answer is the longest path from the start, calculated by DFS with memoization: store the longest remaining path from a node so it is never recomputed for the same cut and target.
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm,>=stealth,
+  state/.style={draw,rounded corners=2pt,inner sep=3pt,font=\scriptsize},
+  pathstep/.style={->,thick,blue!65!black},other/.style={->,gray},
+  edge label/.style={font=\scriptsize,fill=white,inner sep=1pt}]
+\node[state] (r) at (0,1.5) {$(0,6,10)$};
+\node[state,fill=blue!6] (t) at (2.1,1.5) {$(2,7,11)$};
+\node[state,fill=blue!6] (c) at (4.2,1.5) {$(3,9,13)$};
+\node[state,fill=blue!6] (f) at (6.3,1.5) {$(6,10,14)$};
+\node[state] (a) at (0,0) {$(1,10,14)$};
+\node[state] (g) at (4.2,0) {$(4,8,12)$};
+\draw[pathstep] (r) -- node[above,edge label] {t} (t);
+\draw[pathstep] (t) -- node[above,edge label] {c} (c);
+\draw[pathstep] (c) -- node[above,edge label] {a} (f);
+\draw[other] (r) -- node[left,edge label] {a} (a);
+\draw[other] (t) -- node[above right,edge label] {g} (g);
+\draw[other] (g) -- node[below right,edge label] {a} (f);
+\end{tikzpicture}
+\caption{Six nodes of the match graph for Fig.~\ref{fig:example}, with
+selected edges shown. The bold path spells \texttt{tca}. The first edge
+matches \texttt{t} at input indices 1, 6, and 10; the new node records the
+positions immediately after those matches. Other paths can be shorter.}
+\label{fig:graphwalk}
+\end{figure}
+
+
+\textbf{Correctness (Lemma~\ref{lem:graph}).} Every graph path spells a common subsequence, so no path is too long. Conversely, let $X=xX'$ be common to the three remaining pieces. Any embedding of $X$ uses copies of $x$ at or after the earliest ones, so $X'$ still fits after the earliest copies (an exchange argument). By induction on $|X|$, the edge labelled $x$ starts a path of length at least $|X|$, so the longest path equals the LCS3 of the cut.
+
+\textbf{Time complexity.} Let $V$ be the number of reachable nodes for a cut and $\sigma'$ the number of eligible characters. Each node tests at most $\sigma'$ edges, so the expected cost per cut is
+\[\boxed{O(\sigma'(1+V))},\]
+with expected constant-time hash lookups. The tables take $O(n\sigma')$ time once. Each non-start node follows three equal characters, so $V\le1+\sum_x\binom{f_x}{3}$. When each character occurs exactly $t$ times, $V=O(nt^2)$ and $\sigma'=n/t$. For $t=3$, each cut takes $O(n^2)$ rather than $O(n^3)$. With canonical cuts there are $O(n)$ cuts, giving $O(n^3)$ total before target search. Without canonical cuts, solving all $O(n^2)$ cuts by graph search would instead give $O(n^4)$ for $t=3$ (upper bounds). The two ideas thus reduce different parts of the work.
+
+\subsection{Idea 3: target pruning}
+\textbf{Algorithm description.} Canonical cuts and the graph work well when letters repeat rarely. When the string is nearly a cube, a different observation helps: the best answer must be close to the largest possible answer. Every occurrence of a character in $X$ requires three occurrences in $S$, so an upper bound is
+\[U=\sum_x\left\lfloor f_x/3\right\rfloor.\]
+The algorithm starts with target $T=U$ and only explores paths that can reach length $T$. For the handout example, $U=4$. The search for length 4 fails, and the next round at $T=3$ finds an optimum.
+
+For each cut, let $a_x,b_x,c_x$ be the number of occurrences of $x$ in its three pieces. A cut cannot reach $T$ if
+\[\beta(i,j)=\sum_x\min(a_x,b_x,c_x)<T.\]
+A graph node is also skipped when the maximum possible number of characters before and after it is less than $T$. These limits are the shortest consumed prefix and shortest remaining suffix among the three pieces, respectively. When a round fails, the target is lowered by doubling its gap from $U$ (0, 1, 2, 4, ...), stopping at 1. When a solution of length $r$ is found, the target increases to $r+1$ for the remaining cuts in that round.
+
+\textbf{Correctness (Lemma~\ref{lem:prune}).} $\beta$ is an upper bound for its cut, so a skipped cut cannot reach $T$. For nodes, take any path of length $L\ge T$: its node after $\ell$ matches has at least $\ell$ letters before it and $L-\ell$ after it in every piece, so no node on that path is skipped. A pruned search therefore finds every answer of length $\ge T$ and never reports a false one. A failed round thus proves the optimum is below its target, and the first round that succeeds returns the optimum; if the round at $T=1$ fails, the empty cube is optimal.
+
+\textbf{Time complexity.} In general the doubling schedule takes $O(\log(n+2))$ rounds. This can add work, so pruning does not guarantee a better asymptotic bound on arbitrary strings. Its benefit is strongest on a near-cube, formed by inserting $d$ extra characters into an exact cube. The optimal length is at least $(n-d)/3$ and $U$ is at most $n/3$. Thus the gap to the optimum is at most $d/3$, requiring only $O(\log(d+2))$ rounds.
+
+Every target used is at least $\mathrm{OPT}-d/3\ge(n-2d)/3$, so the slack $w=n-3T$ is at most $2d$. A cut passes the $\beta$ test only if each piece has length between $T$ and $T+w$: at most $(w+1)^2$ cuts. In a node that is not pruned, each of the three positions lies within $w$ of the number of letters already matched, so a cut keeps $O(n(w+1)^2)$ nodes. With $\sigma$ distinct input characters, counting and candidate generation take $O(\sigma n^2)$, giving the combined bound
+\[\boxed{O(\sigma n^2+\sigma n(d+1)^4\log(d+2))}\]
+For fixed $d$, this is $O(\sigma n^2)$. The full derivation is in Appendix~\ref{app:proofs}.
+
+\subsection{Additional optimizations}
+Cuts are bucket-sorted by decreasing $\beta$, so the first bound below the target ends the round's cut loop. An additional upper bound is the minimum of the three pairwise LCS lengths. Cached two-string DP rows let related cuts share the bound. My measurements showed that computing it could cost more than graph search, so the balance rule only uses it when cumulative pairwise DP work is at most cumulative graph work. Its additional cost is bounded by graph work plus $O(n^2)$; it does not worsen the stated bounds. Appendix~\ref{app:proofs} details the cost.
+
+\subsection{Combined algorithm and complexity}
+The following pseudocode follows the default Go implementation. Each cut search uses a fresh memo and a fixed target; the answer is reconstructed by a fresh graph search at the winning cut.
+\noindent\begin{minipage}{\columnwidth}
+\small\ttfamily\raggedright
+\begin{tabular}{@{}l@{}}
+FAST(S):\\
+\quad build tables for letters with count $\ge$ 3\\
+\quad U = sum of floor(count[x]/3)\\
+\quad if U == 0: return empty\\
+\quad sort positive-bound canonical cuts\\
+\quad best = 0; gap = 0\\
+\quad repeat:\\
+\qquad T = max(1, U - gap); initial = T\\
+\qquad for each cut in decreasing bound order:\\
+\qquad\quad if bound(cut) $<$ T: break\\
+\qquad\quad if balance rule permits and\\
+\qquad\qquad pairBound(cut) $<$ T: continue\\
+\qquad\quad clear memo; r = matchGraphDFS(cut,T)\\
+\qquad\quad if r $\ge$ T:\\
+\qquad\qquad best = r; save cut; T = r + 1\\
+\qquad if best $>$ 0: reconstruct at saved cut\\
+\qquad\quad and return X\\
+\qquad if initial == 1: return empty\\
+\qquad gap = max(1, 2 * gap)
+\end{tabular}
+\end{minipage}\par\smallskip
+
+\begin{table}[H]
 \centering\small
-\caption{Components of \fa{} and where they come from (details of the AI's
-role in Appendix~\ref{app:ai}).}
-\label{tab:ideas}
-\footnotesize
-\begin{tabular}{@{}>{\raggedright\arraybackslash}p{2.85cm}>{\raggedright\arraybackslash}p{1.35cm}>{\raggedright\arraybackslash}p{3.0cm}@{}}
-\toprule
-Component & Status & Role\\
-\midrule
-Cut reduction, LCS3 DP & standard & baseline (Section 2)\\
-Memoised DFS on a DAG; branch and bound & standard & building blocks\\
-\textbf{Canonical cuts} (Lemma~\ref{lem:canon}) & new here & fewer cuts: pairs of equal letters\\
-\textbf{Earliest-copy match graph} (Lemma~\ref{lem:graph}) & new here & work depends on $f_x$, not on piece length\\
-\textbf{Search down from $U$ with target pruning} (Lemmas~\ref{lem:prune}, \ref{lem:near}) & new here & work depends on $d$, not on $n$\\
-Running-time bounds (Theorems~\ref{thm:fast}, \ref{thm:near}) & new here & explain the speed-ups and the obstacle\\
-Best-first order; pairwise-LCS bound + balance rule & optim. & constant factors only (Section~\ref{sec:opt})\\
-\bottomrule
+\caption{Cumulative time bounds for exactly three occurrences per character.}
+\begin{tabular}{@{}ll@{}}\toprule
+Version & Time upper bound\\\midrule
+Baseline & $\Theta(n^5)$\\
+Canonical cuts + DP & $O(n^4)$\\
+Canonical cuts + graph, one pass & $O(n^3)$\\
+Full algorithm with target rounds & $O(n^3\log(n+2))$\\\bottomrule
 \end{tabular}
 \end{table}
+Each row removes a different factor: canonical cuts reduce the number of cuts from $O(n^2)$ to $O(n)$, and the graph reduces the work per cut from $O(n^3)$ to $O(n^2)$. The full frequency-dependent bound is in Appendix~\ref{app:proofs}.
 
-\subsection{Two exact building blocks}
-\paragraph{Canonical cuts.} Lemma~\ref{lem:cuts} allows \emph{any} cut that
-separates the three copies of $X$. Choosing the cut right after the last
-letter of each copy pins it to the letters of $S$.
+\subsection{How far the ideas generalise}
+\textbf{Relaxing the number of copies.} With exactly $t$ copies per character (the analogue of bounded degree) the bound is $O(t^2n^3\log(n+2))$, so the cost grows smoothly with $t$ rather than jumping. At $t=n/\sigma$, i.e.\ $\sigma$ characters that are all common, it becomes $O(n^5\log n/\sigma^2)$: a random string.
 
-\begin{lemma}[Canonical cuts]\label{lem:canon}
-If the optimum is $k\ge1$, some optimal cut $(i,j)$ satisfies $1\le i<j<n$,
-$s_{i-1}=s_{j-1}$, and the letter $s_{i-1}$ occurs again in $S[j..n)$.
-\end{lemma}
-\begin{proof}
-Take $i=p_k+1$, $j=p_{2k}+1$ as in the proof of Lemma~\ref{lem:cuts}.
-Positions $p_k$ and $p_{2k}$ hold the last letter of copies 1 and 2, i.e.\
-the last letter of $X$, so $s_{i-1}=s_{j-1}$, and $p_{3k}\ge j$ holds it
-again. The cut separates the copies, so it is optimal.
-\end{proof}
-So only pairs of equal letters are cut pairs, at most $P_2/2$ of them, where
-$P_r=\sum_x f_x^r$. Letters with $f_x<3$ cannot be in $X$ and are dropped
-first; $\sigma'$ denotes the number of remaining letters.
+\textbf{Relaxing the distance from a cube.} The near-cube bound grows as $d^4$, so pruning helps while $d\ll n$. A random four-letter string behaves like a near-cube with $d\approx n/2$ (its optimum is about $n/6$), where the bound is again of order $n^5$.
 
-\paragraph{Match graph.} Instead of filling $|A||B||C|$ table cells, each cut
-is solved as a longest path. A node $(p_a,p_b,p_c)$ stands for the suffixes
-$A[p_a..)$, $B[p_b..)$, $C[p_c..)$. For each letter $x$ there is \emph{one}
-edge: jump to just after the \emph{next} copy of $x$ in each suffix (found in
-$O(1)$ from a next-occurrence table). Positions only increase, so the graph
-is a DAG; the longest path from $(0,i,j)$ is found by DFS with memoisation,
-and $X$ is read off by following best edges, so the $O(n^3)$ traceback
-table of the baseline is not needed.
+\textbf{The obstacle.} Both relaxations end at the same inputs: random small-alphabet strings. There almost every pair of equal letters is a canonical cut, every match graph is dense, and $U$ is far above the optimum, so the ideas save a factor of about $\sigma^2$ but not a factor of $n$. Removing a factor of $n$ would require sharing work between cuts, since each cut builds its own graph. Space follows the same pattern: $O(n^2)$ for fixed $t$ or $d$, but a dense cut's memo can need $O(n^3)$, more than the baseline's two DP layers.
 
-\begin{lemma}[Earliest copies suffice]\label{lem:graph}
-The longest path from node $v$ equals the LCS3 of the suffixes at $v$.
-\end{lemma}
-\begin{proof}
-Every path spells a common subsequence, so no path is longer. Conversely,
-let $X=xX'$ be common to the suffixes. Any embedding uses copies of $x$ at or
-after the earliest ones, so $X'$ still embeds after the earliest copies (an
-exchange argument). By induction on $|X|$, the path through the edge for $x$
-has length at least $|X|$.
-\end{proof}
-Every node other than the root lies just after three equal letters, one per
-piece, so a cut has at most $\sum_x\binom{f_x}{3}\le P_3/6$ nodes, each with
-$\sigma'$ edges.
-
-\begin{theorem}\label{thm:fast}
-With canonical cuts and the match graph, \fa{} is exact and runs in expected
-time $O\!\left(n^2+\sigma'P_2P_3\log n\right)$.
-\end{theorem}
-\begin{proof}
-Exactness: Lemmas~\ref{lem:cuts}--\ref{lem:graph} (and Lemma~\ref{lem:prune}
-below for the target search). Tables and the scan over cut pairs cost
-$O(n^2+\sigma'n)$. In one round of the search there are at most $P_2/2$ cuts,
-each with $O(\sigma')$ set-up and at most $P_3/6$ nodes of $\sigma'$ edges
-(memo lookups are expected $O(1)$ hash operations). The search in
-Section~\ref{sec:near} makes $O(\log n)$ rounds.
-\end{proof}
-The bound depends on how letters repeat, not on $n$ alone. This is what
-makes the special case below work.
-
-\subsection{Special case A: bounded occurrences}\label{sec:bounded}
-Suppose every letter occurs exactly $t$ times (the analogue of a
-bounded-degree maze). Then $\sigma'=n/t$, $P_2=nt$, $P_3=nt^2$.
-
-\begin{corollary}\label{cor:bounded}
-If every letter occurs exactly $t$ times, \fa{} runs in $O(t^2n^3\log n)$
-time; if at most $t$ times, in $O(t^3n^3\log n)$. For $t=3$ this is
-$O(n^3\log n)$, against the baseline's $\Theta(n^5)$.
-\end{corollary}
-The structure is easy to see for $t=3$: a letter with copies $q_1<q_2<q_3$
-gives exactly one canonical cut ($i=q_1+1$, $j=q_2+1$), so there are at most
-$n/3$ cuts, and every reachable node is ``just after the three copies of
-some letter'', so a cut has at most $n/3+1$ nodes. The canonical-cut rule
-and the match graph each remove a factor of $n$ that the baseline pays.
-
-\paragraph{Relaxing $t$.} The bound grows as $t^2$: $n^3$ at $t=3$, and when
-$t=n/\sigma$ (each of $\sigma$ letters is common) it becomes
-$n^5/\sigma^2$. So the method degrades smoothly from cubic to the random case
-rather than falling off a cliff; Fig.~\ref{fig:special}b measures this.
-
-\subsection{Special case B: near-cubes}\label{sec:near}
-Suppose $S$ is a cube $\cube{X_0}$ with $d$ extra letters inserted (the
-analogue of a narrow maze: one parameter measures the distance from the easy
-case). Here the cut and node counts above are still large; what is wasted is
-searching for short answers when the optimum is close to the bound
-$U=\sum_x\lfloor f_x/3\rfloor$, which no cube can exceed (each use of $x$ in
-$X$ costs three copies). I therefore search \emph{down} from $U$.
-
-\paragraph{Target pruning.} When only answers of length $\ge T$ matter, a
-node is skipped if $\mathrm{before}+\mathrm{after}<T$, where
-$\mathrm{before}=\min(p_a,p_b-i,p_c-j)$ bounds the letters already matched
-and $\mathrm{after}=\min(i-p_a,j-p_b,n-p_c)$ those still to match. A cut is
-skipped if its count bound $\beta(i,j)=\sum_x\min(a_x,b_x,c_x)$ (copies of $x$
-in $A,B,C$) is below $T$.
-
-\begin{lemma}\label{lem:prune}
-With target $T$, a cut returns at most $\LCS(A,B,C)$, and exactly that value
-whenever it is $\ge T$.
-\end{lemma}
-\begin{proof}
-A skipped node returns 0, so every value is the length of a real path. If an
-optimal path has length $L\ge T$, its node at depth $\ell$ has
-$\mathrm{before}\ge\ell$ and $\mathrm{after}\ge L-\ell$, so no node on it is
-skipped.
-\end{proof}
-
-\paragraph{Search down from $U$.} The search asks for $T=U$, then $U-1$,
-$U-2$, $U-4$, \dots\ (doubling the gap), and raises $T$ to $r+1$ whenever a
-cut returns $r\ge T$. By Lemma~\ref{lem:prune}, a round that finds nothing
-proves that no cut reaches its target, so the first round that finds
-anything returns the optimum.
-
-\begin{lemma}\label{lem:near}
-For a cube with $d$ inserted letters, $U-\mathrm{OPT}\le d/3$. Hence the
-search makes $O(\log d)$ rounds, and every target used is at least
-$\mathrm{OPT}-d/3\ge(n-2d)/3$.
-\end{lemma}
-\begin{proof}
-Write $f_x=3m_x+e_x$ with $m_x$ the copies of $x$ in $X_0$ and $\sum_xe_x=d$.
-Then $U=\sum_x(m_x+\lfloor e_x/3\rfloor)\le|X_0|+d/3\le\mathrm{OPT}+d/3$. The
-gap doubles, so the last round has gap at most $2(U-\mathrm{OPT})$ and target
-at least $2\,\mathrm{OPT}-U\ge\mathrm{OPT}-d/3$; also
-$\mathrm{OPT}\ge|X_0|=(n-d)/3$.
-\end{proof}
-
-\begin{theorem}\label{thm:near}
-For a cube with $d$ inserted letters, \fa{} runs in expected time
-$O(\sigma n^2+\sigma n\,d^4\log d)$. For fixed $d$ this is $O(\sigma n^2)$.
-\end{theorem}
-\begin{proof}
-Let $w=n-3T\le2d$ (Lemma~\ref{lem:near}). A cut is solved only if
-$\beta\ge T$, so every piece has length in $[T,T+w]$: at most $(w+1)^2$ cuts.
-In a visited node let $m=\mathrm{before}$; since
-$\mathrm{after}\ge T-m$, each coordinate lies within $w$ of $m$, so a cut
-visits $O(nw^2)$ nodes of $\sigma$ edges. One round costs
-$O(\sigma nw^4)=O(\sigma nd^4)$, there are $O(\log d)$ rounds, and scanning
-the cut pairs and computing $\beta$ costs $O(\sigma n^2)$.
-\end{proof}
-
-\paragraph{Relaxing $d$.} The bound grows as $d^4$, and target pruning stops
-helping as $d$ approaches $n$. A random 4-letter string behaves like a
-``near-cube'' with $d\approx n/2$ (its optimum is about $n/6$), where the bound
-is again of order $n^5$.
-
-\subsection{How far it generalises, and the obstacle}\label{sec:general}
-Table~\ref{tab:regimes} puts the cases side by side. Both parameters
-describe the same thing: how much structure separates the optimal cube from
-everything else. When every letter is common \emph{and} the optimum is far
-below $U$ (random small-alphabet strings), almost every pair of equal letters
-is a canonical cut, every match graph is dense, and the target search gains
-nothing, so the bound is $O(n^5\log n/\sigma^2)$: a factor $\sigma^2$ better than
-the baseline, but the same exponent. Removing a factor of $n$ there would need
-work to be shared \emph{between} cuts (each cut currently builds its own
-graph), which I leave open.
-
-\begin{table}[t]
-\centering\small
-\caption{How the running time evolves with structure. Measured slopes are
-log--log fits from Section~\ref{sec:exp}.}
-\label{tab:regimes}
-\setlength{\tabcolsep}{3.5pt}
-\begin{tabular}{@{}lll@{}}
-\toprule
-Input class & \fa{} bound & measured slope\\
-\midrule
-every letter 3 times & $O(n^3\log n)$ & 1.6 (base 4.7)\\
-every letter $t$ times & $O(t^2n^3\log n)$ & grows with $t$\\
-near-cube, $d$ fixed & $O(\sigma n^2+\sigma nd^4\log d)$ & 1.5\\
-random, $\sigma$ letters & $O(n^5\log n/\sigma^2)$ & 4.75 (base 4.68)\\
-any input (\bl) & $\Theta(n^5)$ & 4.68\\
-\bottomrule
-\end{tabular}
-\end{table}
-
-\subsection{Optimisations without asymptotic effect}\label{sec:opt}
-Two further rules change constants only, and the ablation (Table~\ref{tab:ablation})
-measures them. \emph{Best-first ordering}: cuts are bucket-sorted by $\beta$
-and a round stops at the first cut with $\beta<T$. \emph{Pairwise-LCS bound}:
-$\LCS(A,B,C)\le\min\{\LCS(A,B),\LCS(A,C),\LCS(B,C)\}$, which sees letter order;
-one two-string DP gives this for a whole row of cuts. It made random strings
-3.7$\times$ faster but, in my measurement, made inputs with rare letters
-27$\times$ \emph{slower} (0.34\,ms to 9.2\,ms, Fig.~\ref{fig:shots2}b),
-because their graphs are tiny. I added a \emph{balance rule}: a new row is
-built only while bound work is at most graph work, so the bound costs at most
-the graph work plus $O(n^2)$ and never changes the bounds above.
-
-\paragraph{Origin of the ideas.} My starting idea was to exploit that every
-letter of $X$ appears three times, possibly through compression (BWT). BWT
-does not preserve subsequence order, but the ``three copies'' observation
-became the bound $U$ and the bounded-occurrence case. The canonical cuts,
-match graph and target search were developed with substantial help from an
-AI assistant; the balance rule came from my own measurements
-(Appendix~\ref{app:ai}).
+\subsection{What is standard and what is problem-specific}
+\textbf{Standard:} the cut reduction, the three- and two-string LCS DPs~\cite{clrs}, memoised DFS on a DAG, and branch-and-bound ordering. \textbf{Problem-specific observations} that make the speed-ups possible: (i) an optimal cut can always be moved to sit just after the last letter of the first two copies, so only pairs of equal letters are tested; (ii) following only the earliest copy of each letter loses nothing, so the work per cut depends on how often letters repeat, not on piece lengths; (iii) $U$ is close to the optimum exactly on near-cubes, which turns ``distance from a cube'' into the parameter $d$; (iv) a valid bound is not automatically worth computing, so the balance rule caps its cost by the graph work; and (v) the cut and node counts explain both special cases and the obstacle above.
 
 \section{Experimental evaluation}\label{sec:exp}
-\paragraph{Setup.} Both programs are Go~\goversion{} binaries compiled once
-with \texttt{go build}; all comparisons ran on \machine{} unless stated.
-Time is wall-clock time of the solver only; memory is the Go heap reserved
-from the OS. Inputs come from \texttt{scripts/gen.py} with seeds 1--3, and
-every point is the mean of 3 seeds: \emph{random} strings over $\sigma$
-letters; \emph{planted} strings, a random cube with $|X|=k$ plus $d=n-3k$
-random letters (a \emph{near-cube} when $d$ is small); and \emph{bounded}
-strings, $n/t$ letters with exactly $t$ copies each, shuffled. A run is
-solved if it finishes within 60\,s. Machine-independent work is also
-recorded (DP cells or graph edges).
+\subsection{Setup and correctness testing}
+Both programs were compiled with Go~\goversion{} and tested on \machine{}. The reported wall-clock time is for the solver; the heap measurement is Go heap reserved from the OS, not exact peak live memory. Each plotted point is the mean of three seeded inputs, with a 60-second criterion for a solved instance. Input types are random strings, bounded-occurrence strings (each character occurs $t$ times), and planted cubes with $d$ inserted characters. The scripts also record machine-independent work (DP cells or graph candidate-edge checks; the latter excludes pairwise DP and cut setup).
 
-\paragraph{Correctness.} Before timing, \fa{} matched a $2^n$ brute force on
-300 random strings ($n\le14$), the LCS3 table on every cut of 200 strings, and
-ten combinations of switched-off components agreed on 300 random, planted and
-bounded strings
-(Figs.~\ref{fig:shots}a,~\ref{fig:tests}). \texttt{scripts/compare.py} then
-matched every pair of result rows built from the same input: \fa{} and the
-baseline returned the same $|X|$ on all 111 shared inputs
-(Appendix~\ref{app:tables}).
+Before timing, the faster algorithm agreed with brute force on 300 random strings ($n\le14$), the all-cuts solution on 200 random strings, and LCS3 on 12,032 individual cuts. Ten switch combinations were checked on 300 random, planted and bounded strings. All 111 shared experimental inputs returned the same optimal length as the baseline. Appendix~\ref{app:tables} contains the numerical results and Appendix~\ref{app:history} the test screenshots.
 
-
-\paragraph{Scalability.} Fig.~\ref{fig:n} shows random strings with
-$\sigma=4$. For $n\ge80$, \fa{} is 53--66$\times$ faster (e.g.\ 6.8\,ms vs.\
-347\,ms at $n=120$, 0.11\,s vs.\ 5.2\,s at $n=210$), and it uses about 500$\times$
-less work. Only at $n=10$ is it slower (0.035\,ms vs.\ 0.026\,ms), where set-up
-costs dominate. The largest $n$ solved within 60\,s rises from \nmaxBase{} to
-\nmaxFast{}, a factor of 2.1 (Table~\ref{tab:limits}); with the same
-exponent, a $55\times$ speed-up buys only $55^{1/5}\approx2.2\times$ in $n$. However, the fitted slopes for $n\ge60$
-are \slopeBase{} and \slopeFast{}: as Theorem~\ref{thm:fast} predicts, the gain
-on this input class is a constant factor, not a better exponent. Memory is not
-a limit (under 20\,MB at $n=737$).
-
-\begin{figure}[t]
+\subsection{Experiment 1: runtime vs. input length}
+\begin{figure}[H]
 \centering
-\includegraphics[width=\linewidth]{figs/n.pdf}
+\includegraphics[width=0.86\linewidth]{figs/n.png}
 \caption{Running time vs.\ $n$, random strings, $\sigma=4$ (log--log, mean of
 3 seeds). Dashed: least-squares fit for $n\ge60$. \fa{} alone runs to
 $n=400$ in this experiment.}
 \label{fig:n}
 \end{figure}
 
-\begin{figure}[t]
-\centering
-\includegraphics[width=\linewidth]{figs/sigma.pdf}
-\caption{Effect of the alphabet size at $n=120$ (random strings, mean of 3
-seeds): (a) time, (b) the optimal $|X|$, which both programs agree on.}
-\label{fig:sigma}
-\end{figure}
 
-\begin{table}[t]
+
+
+For random four-letter strings, the faster algorithm takes 6.77 ms at $n=120$, compared with 346.5 ms for the baseline. At $n=210$ the times are 0.113 s and 5.210 s. For the reported points $n\ge80$, speed-ups are about 53--66 times. The fitted log--log slopes are 4.68 and 4.75, so on these inputs the gain is a constant factor, not a better exponent, as Section~3.6 predicts. At $n=10$ setup overhead can make the faster solver slower.
+\begin{table}[H]
 \centering\small
 \caption{Largest $n$ solved within 60\,s (random, $\sigma=4$, seed 1), same machine.}
 \label{tab:limits}
@@ -454,58 +272,56 @@ seeds): (a) time, (b) the optimal $|X|$, which both programs agree on.}
 \end{tabular}
 \end{table}
 
-\begin{figure*}[t]
+
+
+
+The maximum random input solved within 60 seconds increased from 346 to 737 characters, approximately 2.1 times larger. Both programs used under 20 MB of reserved heap at these limits; runtime was the practical bottleneck.
+
+\subsection{Experiment 2: alphabet size}
+At $n=120$, increasing the alphabet from 4 to 26 characters reduced faster-solver runtime from 6.77 ms to 0.98 ms; baseline runtime stayed near 340 ms. This agrees with Ideas 1 and 2: fewer repeats yield fewer canonical cuts and graph states. Figure~\ref{fig:sigma} shows the alphabet-size results.
+
+\begin{figure}[H]
 \centering
-\includegraphics[width=\textwidth]{figs/special.pdf}
+\includegraphics[width=0.86\linewidth]{figs/sigma.png}
+\caption{Effect of the alphabet size at $n=120$ (random strings, mean of 3
+seeds): (a) time, (b) the optimal $|X|$, which both programs agree on.}
+\label{fig:sigma}
+\end{figure}
+\subsection{Experiment 3: planted cubes}
+At $n=120$ with four letters, random inputs already contain cubes with typical $|X|$ near 19. When a planted cube has length 20 or less, it need not be optimal, so the gains are smaller. At planted lengths 30 and 40 the observed speed-ups were 221 and 1116 times. The nearer the optimum is to $U$, the more useful target pruning becomes (Fig.~\ref{fig:planted}).
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.86\linewidth]{figs/planted.png}
+\caption{Random strings vs.\ planted cubes ($n=120$, $\sigma=4$): (a) time,
+(b) optimal $|X|$, with the planted $k$ marked. Random 4-letter strings already
+contain cubes with $|X|\approx n/6$, so the tested $k=30,40$ cases recover the planted length as the
+optimum; \fa{} speeds up sharply exactly then, because $U$ is close to the
+optimum (Lemma~\ref{lem:near}).}
+\label{fig:planted}
+\end{figure}
+\subsection{Experiments 4 and 5: structured inputs}
+\textbf{Bounded occurrences.} With each character occurring exactly three times, the baseline takes 17.9 s at $n=270$ while the faster solver takes 0.91 ms, roughly $19{,}700\times$ faster. Fitted slopes are 4.7 and 1.6. Holding $n=180$ fixed while increasing $t$ from 3 to 20 raises the faster solver's time from 0.42 to 29.8 ms. This 71-fold slowdown is of the same order as the $t^2$ growth predicted in Section~3.6 ($(20/3)^2\approx44$), while the baseline stays near 2.5\,s.
+
+\textbf{Near-cubes.} At $n=120$, an exact cube ($d=0$) takes 0.32 ms compared with 337.8 ms for the baseline; at $d=72$ the faster solver needs 7.90 ms. With $d=30$ fixed, it solves $n=2400$ in 115.7 ms. The fitted slope of 1.5 is below the $\sigma n^2$ term of the near-cube bound. The four plots are in Fig.~\ref{fig:special}.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.86\linewidth]{figs/special_stacked.png}
 \caption{Special cases (log time axis, mean of 3 seeds). (a)--(b) Every letter
 occurs exactly $t$ times. (c) Near-cubes at $n=120$ with $d$ extra letters.
 (d) Near-cubes with $d=30$ up to $n=2400$, \fa{} only (the baseline would need
 hours).}
 \label{fig:special}
-\end{figure*}
-
-\paragraph{Alphabet size.} Fig.~\ref{fig:sigma} fixes $n=120$. The baseline
-does the same $2.07\times10^8$ cells for every $\sigma$ and takes about
-0.34\,s. \fa{} gets \emph{faster} as letters become rarer, from 6.8\,ms at
-$\sigma=4$ to 0.98\,ms at $\sigma=26$; its speed-up grows from 52$\times$ to
-405$\times$, in line with the $\sigma^2$ factor in Theorem~\ref{thm:fast}.
-$\sigma=2$ is slightly faster than $\sigma=4$; there the optimum (about 27)
-is closer to $U\approx40$ than at $\sigma=4$ (about 19), so fewer stages are
-wasted, and each node has only two edges.
-
-
-
-\paragraph{Special cases.} Fig.~\ref{fig:special} tests the two special
-cases of Section~3. \emph{Bounded occurrences} (a): with every letter
-occurring 3 times, the baseline grows with slope 4.7 and needs 17.9\,s at
-$n=270$; \fa{} grows with slope 1.6 and needs 0.91\,ms, a 19{,}780$\times$
-speed-up, inside the $n^3\log n$ of Corollary~\ref{cor:bounded}.
-\emph{Relaxing $t$} (b) at $n=180$: \fa{} slows from 0.42\,ms ($t=3$) to
-30\,ms ($t=20$), a factor of 71, of the same order as the $t^2$ growth the
-corollary predicts (44), while the baseline stays at 2.5\,s.
-\emph{Near-cubes} (c): the time depends on $d$, not on $n$; an exact cube
-takes 0.32\,ms against 338\,ms, and $d=72$ still only 7.9\,ms. With $d=30$
-fixed (d), \fa{} solves $n=2400$ in 0.12\,s with slope 1.5, below the $n^2$
-term of Theorem~\ref{thm:near}. Planted cubes give
-the same picture (Appendix, Fig.~\ref{fig:planted}).
-
-\paragraph{What each component contributes.} Table~\ref{tab:ablation}
-switches one component off at a time. It confirms the roles from Section~3:
-canonical cuts and the match graph matter most when letters are rare
-($\sigma=26$: about 7$\times$ slower without either), and the target search
-matters on the near-cube ($k=30$: 1.85$\times$ slower without it) but not on
-random strings, where the optimum is far below $U$ and the first rounds are
-wasted. The two optimisations of Section~\ref{sec:opt} only change constants:
-the pairwise bound halves the time on random 4-letter strings and costs about
-0.4\,ms where graphs are already cheap (before the balance rule it cost 9\,ms
-on the input of Fig.~\ref{fig:shots2}b).
-
-\begin{table}[t]
+\end{figure}
+\subsection{Experiment 6: individual contributions}
+To identify which optimizations matter, I switched off one component at a time and measured the resulting slowdown. These are ablations of the full program, not isolated implementations of each incremental variant in the complexity table.
+\begin{table}[H]
 \centering\small
 \caption{Ablation: mean time in ms (3 seeds) with one component switched
 off; in brackets, time relative to the full program ($>1$ = it helps).}
 \label{tab:ablation}
-\setlength{\tabcolsep}{4pt}
+\setlength{\tabcolsep}{3pt}
 \begin{tabular}{@{}lrrr@{}}
 \toprule
  & random & random & planted\\
@@ -522,18 +338,13 @@ no pairwise bound & 30.2 (1.9) & 0.53 (0.5) & 1.20 (0.8)\\
 \end{tabular}
 \end{table}
 
-\paragraph{Discussion.} Over all experiments the geometric-mean speed-up is
-26$\times$ on the $n$ sweep (pulled down by tiny $n$), 116$\times$ over
-$\sigma$, 130$\times$ on planted cubes, 406$\times$ on near-cubes and
-1195$\times$ on bounded strings (Table~\ref{tab:speedups}). The measured
-slopes follow Table~\ref{tab:regimes}: the growth rate itself drops on the
-two special classes (1.5--1.6 against 4.7) and degrades smoothly as $t$ or $d$
-grows, while on random small-alphabet strings only the constant improves
-(about 55$\times$, slope 4.75). An unexpected result was that the pairwise
-bound, which only ever removes work, made some inputs slower; measuring it led
-to the balance rule.
 
-% ======================================================================
+Canonical cuts and the graph give the largest savings for the 26-letter input (about sevenfold each). Target pruning is most useful for the planted cube ($1.9\times$ slowdown without it); on random strings the failed rounds can cost more than they save. The pairwise bound helps the four-letter case but costs more on rare-letter inputs. The balance rule addresses this trade-off; the separate test in Fig.~\ref{fig:hist3} shows 9.2 ms before the rule and 0.82 ms afterwards on the rare-letter example.
+
+\section{Conclusion and limitations}
+The faster algorithm is exact and removes three kinds of baseline work: unnecessary cuts, unreachable DP states, and answers below a target. This changes the growth rate on the two structured classes, $O(n^3\log n)$ for three copies per letter and $O(\sigma n^2)$ for near-cubes with fixed $d$, with measured slopes of 1.6 and 1.5 against 4.7. On random small-alphabet strings the gain is a large constant factor but not a smaller exponent (Section~3.6); sharing work between cuts is the natural next step.
+
+The AI disclosure (Appendix~\ref{app:ai}) distinguishes independent work from AI-assisted work.
 \small
 \begin{thebibliography}{9}\setlength{\itemsep}{0pt}
 \bibitem{clrs} T.~H. Cormen, C.~E. Leiserson, R.~L. Rivest, C.~Stein.
@@ -548,8 +359,9 @@ pp.~367--380.
 \end{thebibliography}
 \normalsize
 
-% ======================================================================
 \clearpage
+\let\normalsize\originalnormalsize
+\normalsize
 \onecolumn
 \raggedbottom
 \appendix
@@ -573,28 +385,18 @@ python report/make_figs.py results                       # figures of this repor
 \fa{} flags \texttt{-no-canonical}, \texttt{-no-bound}, \texttt{-no-graph},
 \texttt{-no-prune}, \texttt{-no-pairwise} switch off one component each;
 \texttt{-csv} prints \texttt{n,|X|,time\_ms,work,heap\_mb}.
+The implementation uses byte-valued symbols (at most 256) and packs three
+positions into 21-bit fields in the memo key, so the implementation assumes
+$n<2^{21}$. The alphabet-dependent asymptotic analysis describes the abstract
+algorithm, not an unbounded alphabet in this particular Go implementation.
 
 \section{Use of generative AI}\label{app:ai}
-% TODO (Muhammad): check every sentence below against what actually happened
-% and change anything that is not accurate. This statement must be yours.
-I used Claude (Anthropic) throughout the faster-algorithm part of the project.
-My starting idea was to exploit the fact that each letter of $X$ must occur
-three times, possibly by compressing repeated parts of $S$ with the
-Burrows--Wheeler transform. In discussion with the AI I learned that BWT
-works on contiguous repeats and destroys the left-to-right order a
-subsequence depends on, so I dropped it. The AI then proposed several options
-within the course topics: canonical cuts, a banded DP for near-cubes, a match
-graph, and bound-ordered cuts. We prototyped them together in Go against my
-baseline. The banded DP was later replaced by target pruning on the match
-graph after the prototype showed it was slower than the baseline on large
-alphabets. The pairwise-LCS bound was added afterwards, and the balance rule
-came from my own measurement that the bound made bounded-occurrence inputs
-27$\times$ slower (Fig.~\ref{fig:shots2}b). The AI helped write the Go code, the
-test harness and the plotting scripts, and helped draft and edit this report.
-I ran every test and experiment on my own machine, checked the proofs, and
-decided which ideas to keep based on the measurements. Standard techniques
-(cut reduction, LCS DPs, branch and bound, memoised DFS) are taken from the
-course and~\cite{clrs}.
+I used Claude (Anthropic) during the development of the faster algorithm. I developed the baseline algorithm independently, without AI assistance, first working it out by hand and then implementing it in Go. I chose Go for its ease of testing.
+
+My initial idea was to exploit the fact that each letter of $X$ must occur three times, possibly by compressing repeated parts of $S$ using the Burrows--Wheeler transform (BWT). Through discussions with Claude, I concluded that BWT does not directly preserve the original order needed for subsequence matching, so I abandoned this approach. Through my own research and testing, I developed canonical cuts and a banded DP approach for near-cubes. I also considered using graphs but could not determine the most effective formulation, so I used Claude to help develop the earliest-copy match graph. The banded DP was later replaced by target pruning on the graph after testing.
+
+I wrote the main algorithm code, with AI assistance on the graph-based approach, and used AI to help with testing, plotting scripts, and drafting and editing this report. ChatGPT was also used to revise the
+report's exposition, worked examples, pseudocode, presentation, condensation to five pages, subsequent comparison with the Go source, and the incremental complexity analysis and restructuring of the main report. I ran the experiments, checked the proofs, and selected the final approaches based on the results. Standard techniques are taken from the course and~\cite{clrs}.
 
 \section{Additional results}\label{app:tables}
 \begin{table}[H]
@@ -640,92 +442,572 @@ $n$ & base & fast & $|X|$ & $n$,\,$t$ & base & fast & $|X|$ & $n$,\,$d$ & base &
 \end{tabular}
 \end{table}
 
-\begin{figure}[H]
-\centering
-\includegraphics[width=0.62\textwidth]{figs/planted.pdf}
-\caption{Random strings vs.\ planted cubes ($n=120$, $\sigma=4$): (a) time,
-(b) optimal $|X|$, with the planted $k$ marked. Random 4-letter strings already
-contain cubes with $|X|\approx n/6$, so only $k\ge30$ is recovered as the
-optimum; \fa{} speeds up sharply exactly then, because $U$ is close to the
-optimum (Lemma~\ref{lem:near}).}
-\label{fig:planted}
-\end{figure}
 
+\clearpage
+\subsection{Design summary}
+\begin{table}[H]
+\centering\small
+\caption{The ideas of \fa{} in plain words. ``Standard'' means taken from
+the course or textbook; ``this project'' means developed for this problem;
+AI assistance is described in Appendix~\ref{app:ai}.}
+\label{tab:ideas}
+\begin{tabular}{@{}l>{\raggedright\arraybackslash}p{5.3cm}>{\raggedright\arraybackslash}p{4.1cm}>{\raggedright\arraybackslash}p{3.4cm}@{}}
+\toprule
+Idea & What it does & Why (which waste) & Origin\\
+\midrule
+1. Canonical cuts & Try only cut pairs that sit right after two copies of the same letter & Fewer cuts; best on rare letters & My design (exchange argument)\\
+2. Match graph & Solve a cut by jumping to the next copy of a letter, instead of filling a 3-D table & Fewer states; best on rare letters & AI-assisted formulation; standard memoised DFS\\
+3. Target search & Start at an upper bound $U$, look only for answers $\ge T$, lower $T$ by doubling & Pruned search; best on near-cubes & This project; uses standard backtracking pruning\\
+4. Extra bounds & Skip cuts by letter counts or pairwise LCS; balance rule limits the cost & Improves observed runtime & Branch and bound standard; balance rule from my measurements\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+
+
+
+\subsection{Detailed correctness and complexity derivations}\label{app:proofs}
+For reference, $P_r=\sum_x f_x^r$, $\sigma'$ is the number of letters occurring at least three times, $\sigma$ is the number of distinct input letters, and $\mathrm{OPT}$ is the maximum $|X|$. Write $s_i$ for the character at zero-based index $i$ of $S$. The following expands the arguments in the main report. Bounds with increasing alphabet size refer to the abstract algorithm.
+\subsubsection*{Baseline and canonical cuts}
+\begin{lemma}\label{lem:cuts}
+$\max\{|X|:\cube{X}\text{ is a subsequence of }S\}=\max_{i\le j}\LCS(A,B,C)$.
+\end{lemma}
+\begin{proof}
+($\ge$) A common subsequence of $A,B,C$ can be embedded in each piece; the
+pieces are consecutive, so the three embeddings form $\cube{X}$ in $S$.
+($\le$) Let $\cube{X}$, $|X|=k\ge1$, use positions $p_1<\dots<p_{3k}$. Cut at
+$i=p_k+1$, $j=p_{2k}+1$: copy $r$ of $X$ lies in piece $r$.
+\end{proof}
+
+\begin{theorem}\label{thm:base}
+The baseline runs in $\Theta(n^5)$ time on every input of length $n$, uses
+$O(n^2)$ space to find $|X|$ and $O(n^3)$ space to recover $X$.
+\end{theorem}
+\begin{proof}
+The DP for cut $(i,j)$ fills $i(j{-}i)(n{-}j)$ cells, and
+$\sum_{0\le i\le j\le n} i(j-i)(n-j)=\binom{n+2}{5}=\frac{n^5}{120}+O(n^4)$:
+choose one letter in each piece and the two cut slots, i.e.\ 5 of $n+2$
+ordered slots. Per-cut set-up is $O(n^2)$, $O(n^4)$ in total; the single
+traceback table has at most $(\frac{n}{3}+1)^3$ entries.
+\end{proof}
+
+\begin{lemma}[Canonical cuts]\label{lem:canon}
+If the optimum is $k\ge1$, some optimal cut $(i,j)$ satisfies $1\le i<j<n$,
+$s_{i-1}=s_{j-1}$, and the letter $s_{i-1}$ occurs again in $S[j..n)$.
+\end{lemma}
+\begin{proof}
+Take $i=p_k+1$, $j=p_{2k}+1$ from the proof of Lemma~\ref{lem:cuts}.
+Positions $p_k$ and $p_{2k}$ hold the last letter of $X$, so
+$s_{i-1}=s_{j-1}$, and position $p_{3k}\ge j$ holds it again. The cut still
+separates the copies, so it is optimal.
+\end{proof}
+
+For the cut count $K$, $K\le\sum_x\binom{f_x}{2}\le P_2/2$. If each character occurs exactly $t\ge3$ times then $P_2=nt$, so the cut-only variant takes $O(n^2+tn^4)$. For $t=3$ the tighter count $K\le n/3$ also gives $O(n^4)$. Prefix counts can be built in $O(n\sigma')\subseteq O(n^2)$; the DP-only variant need not compute count bounds, but if used their cost $O(\sigma'K)$ is absorbed.
+\subsubsection*{Match graph and combined search}
+\begin{lemma}[Earliest copies suffice]\label{lem:graph}
+The longest path from node $v$ equals the LCS3 of the suffixes at $v$.
+\end{lemma}
+\begin{proof}
+Every path spells a common subsequence, so no path is longer. Conversely, let
+$X=xX'$ be common to the suffixes. Any embedding uses copies of $x$ at or
+after the earliest ones, so $X'$ still embeds after the earliest copies (an
+exchange argument). By induction on $|X|$, the path through the edge for $x$
+has length at least $|X|$.
+\end{proof}
+
+The graph has at most $1+\sum_x\binom{f_x}{3}$ possible nodes per cut. With $K$ cuts, one unpruned pass takes expected $O(n^2+K\sigma'(1+P_3))$ time including preprocessing and sorting. Without canonical cuts $K=O(n^2)$; with canonical cuts $K=O(P_2)$. The graph recursion and reconstruction fit in the same asymptotic bound. If every letter appears $t\ge3$ times, $P_3=nt^2$ and $\sigma'=n/t$, giving $O(t^2n^3)$ with canonical cuts and one pass.
+\begin{lemma}\label{lem:prune}
+With target $T$, a cut returns at most $\LCS(A,B,C)$, and exactly that value
+whenever it is $\ge T$. Hence the first round that finds anything returns
+the optimum.
+\end{lemma}
+\begin{proof}
+A skipped node returns 0, so every value is the length of a real path. If an
+optimal path has length $L\ge T$, its node at depth $\ell$ has
+$\mathrm{before}\ge\ell$ and $\mathrm{after}\ge L-\ell$, so none of its nodes is
+skipped. A failed round proves no cut reaches its target. In a successful round,
+raising the target only rules out answers no better than the current best;
+any cut that could improve that best remains eligible. At the end of the
+round the best answer is therefore optimal.
+\end{proof}
+
+\begin{lemma}\label{lem:near}
+For a near-cube, $U-\mathrm{OPT}\le d/3$. So the search makes $O(\log(d+2))$
+rounds, and every initial round target used is at least $(n-2d)/3$.
+\end{lemma}
+\begin{proof}
+Write $f_x=3m_x+e_x$ with $m_x$ the copies of $x$ in $X_0$ and $\sum_xe_x=d$.
+Then $U=\sum_x(m_x+\lfloor e_x/3\rfloor)\le|X_0|+d/3\le\mathrm{OPT}+d/3$. The
+gap doubles, so the last round's initial gap is at most $2(U-\mathrm{OPT})$ and its
+target at least $2\,\mathrm{OPT}-U\ge\mathrm{OPT}-d/3\ge(n-2d)/3$, using
+$\mathrm{OPT}\ge|X_0|=(n-d)/3$.
+\end{proof}
+
+\begin{theorem}\label{thm:fast}
+\fa{} is exact and runs in expected time $O(n^2+\sigma'P_2P_3\log(n+2))$ and
+space $O(n^2+P_3)$.
+\end{theorem}
+\begin{proof}
+Exactness: Lemmas~\ref{lem:cuts}--\ref{lem:graph} and
+Lemma~\ref{lem:prune}. Time: the next-occurrence and prefix-count tables cost $O(\sigma'n)$;
+enumeration costs at most $O(n^2)$ and computing the count bounds for the
+canonical cuts costs $O(\sigma'P_2)$. This latter term is absorbed by the
+search bound. One round of target search (Idea~3) solves at most
+$P_2/2$ cuts, each with $O(\sigma')$ set-up and at most $1+P_3/6$ nodes of
+at most $\sigma'$ outgoing edges (memo lookups are expected $O(1)$); there are $O(\log(n+2))$
+rounds; reconstruction repeats one cut search at the optimum. Space: the cut list, count and next tables and the pairwise rows of
+Idea~4 take $O(n^2)$, and the memo of the current cut $O(P_3)$.
+\end{proof}
+
+\begin{corollary}\label{cor:bounded}
+If every letter occurs exactly $t\ge3$ times, \fa{} runs in $O(t^2n^3\log(n+2))$
+time and $O(n^2+nt^2)$ space. For $t=3$ this is $O(n^3\log(n+2))$, against the
+baseline's $\Theta(n^5)$.
+\end{corollary}
+For $t=3$ the reason is easy to see: a letter with copies $q_1<q_2<q_3$ gives
+exactly one canonical cut ($i=q_1+1$, $j=q_2+1$), so there are at most $n/3$
+cuts, and every node is ``just after the three copies of some letter'', so a
+cut has at most $n/3+1$ nodes. There are $O(n)$ cuts, $O(n)$ nodes per cut and $O(n)$ candidate
+letters per node. These three factors explain the cubic term; the extra
+$\log n$ accounts for target rounds.
+
+
+\subsubsection*{Near-cube bound and additional optimizations}
+\begin{theorem}\label{thm:near}
+For a near-cube with $d$ extra letters, \fa{} runs in expected time
+$O(\sigma n^2+\sigma n(d+1)^4\log(d+2))$ and space $O(n^2+n(d+1)^2)$ when immediately pruned states are not retained in the memo; for fixed
+$d$, time $O(\sigma n^2)$.
+\end{theorem}
+\begin{proof}
+Let $T$ be the initial target of a round and $w=n-3T\le2d$ (Lemma~\ref{lem:near}). Raising the target within a round only narrows the search. A cut is solved only if
+$\beta\ge T$, so each piece has length in $[T,T+w]$: at most $(w+1)^2$ cuts.
+In a non-pruned node, using coordinates relative to the starts of the three pieces, with $m=\mathrm{before}$, $\mathrm{after}\ge T-m$ forces
+each coordinate to lie within $w$ of $m$, so a cut visits $O(n(w+1)^2)$ nodes, each testing at most $\sigma$ candidate edges (including those leading to immediately pruned nodes). A round costs $O(\sigma n(w+1)^4)$, there are $O(\log(d+2))$ rounds,
+and generating the sorted cut list and computing $\beta$ once costs $O(\sigma n^2)$. The optional pairwise bound is covered by the balance rule (Idea~4). Space consists of the $O(n^2)$ precomputed data plus the memo of non-pruned states for the current cut, $O(n(w+1)^2)$.
+\end{proof}
+
+The pairwise-LCS bound uses the fact that a subsequence common to all three pieces is also common to each pair. The implementation caches rows of two-string LCS calculations. It permits a bound calculation only if cumulative pairwise DP-cell work is no more than cumulative graph candidate-edge work. Each call adds at most $O(n^2)$ new DP-cell work; therefore the total pairwise work is at most the graph work plus $O(n^2)$ (up to a constant factor). The rows occupy $O(n^2)$ space. This does not change the time upper bounds.
+
+For approximately uniform frequencies, $P_2=O(n^2/\sigma)$, $P_3=O(n^3/\sigma^2)$, and $\sigma'\le\sigma$. The combined time upper bound becomes $O(n^2+n^5\log(n+2)/\sigma^2)$ and space $O(n^2+n^3/\sigma^2)$. For fixed $\sigma$ this does not establish a better worst-case order. For fixed $t$ or $d$, the space is $O(n^2)$, because immediately pruned nodes are not memoized by the actual Go implementation.
+
+\clearpage
 \section{Development history}\label{app:history}
-The commit history is in the repository above. The screenshots below were
-taken during development; the baseline was implemented, tested and measured on
-November 5--6 (before the midterm break), and \fa{} on November 25--26.
+The screenshots below are grouped by development phase and annotated with
+related commits from the supplied Git log (all dates in 2026). The dates and
+short hashes identify repository entries by their commit descriptions, not
+verified screenshot capture dates. Git timestamps may have been adjusted;
+they do not independently establish the original development timeline.
+Cropped screenshots retain the command outputs. Each correctness test checks \fa{}
+against an independent reference or checks agreement between variants.
 
 \begin{figure}[H]
 \centering
-\begin{minipage}[t]{0.49\textwidth}\centering
-\includegraphics[width=\linewidth]{shots/base_tests.png}\\[-1pt]
-\small (a) Baseline tests incl.\ brute-force cross-check (Nov.~5)
+\begin{minipage}[t]{0.48\textwidth}\centering
+\includegraphics[width=\linewidth,height=6cm,keepaspectratio]{shots/base_tests.png}\\[-1pt]
+\footnotesize (a) LCS3 and cut tests, brute-force cross-check\\[-1pt]{\scriptsize Related commit: Nov. 3, \texttt{6a5c1f8}}
 \end{minipage}\hfill
-\begin{minipage}[t]{0.49\textwidth}\centering
-\includegraphics[width=\linewidth]{shots/base_handout.png}\\[-1pt]
-\small (b) Baseline on the handout example (Nov.~5)
-\end{minipage}\\[5pt]
-\begin{minipage}[t]{0.49\textwidth}\centering
-\includegraphics[width=\linewidth]{shots/base_limit.png}\\[-1pt]
-\small (c) Baseline: largest $n$ within 60\,s on the earlier machine (Nov.~6)
+\begin{minipage}[t]{0.48\textwidth}\centering
+\includegraphics[width=\linewidth,height=6cm,keepaspectratio]{shots/base_handout.png}\\[-1pt]
+\footnotesize (b) baseline on the handout example\\[-1pt]{\scriptsize Related commit: Nov. 3, \texttt{1b605cd}}
+\end{minipage}\\[6pt]
+\begin{minipage}[t]{0.48\textwidth}\centering
+\includegraphics[width=\linewidth,height=9cm,keepaspectratio]{shots/base_exp1.png}\\[-1pt]
+\footnotesize (c) experiment 1 (time vs.\ $n$)\\[-1pt]{\scriptsize Related commit: Nov. 6, \texttt{a17f031}}
 \end{minipage}\hfill
-\begin{minipage}[t]{0.49\textwidth}\centering
-\includegraphics[width=\linewidth]{shots/s03_ordered.png}\\[-1pt]
-\small (d) Canonical cuts and bound ordering at $n=60$
+\begin{minipage}[t]{0.48\textwidth}\centering
+\includegraphics[width=\linewidth,height=6cm,keepaspectratio]{shots/base_plot.png}\\[-1pt]
+\footnotesize (d) first plots and fitted slope\\[-1pt]{\scriptsize Related commit: Nov. 8, \texttt{e96fb02}}
+\end{minipage}\\[6pt]
+\begin{minipage}[t]{0.48\textwidth}\centering
+\includegraphics[width=\linewidth,height=6cm,keepaspectratio]{shots/base_limit.png}\\[-1pt]
+\footnotesize (e) largest $n$ within 60\,s (earlier machine)\\[-1pt]{\scriptsize Related commit: Nov. 8, \texttt{9868b7e}}
 \end{minipage}
-\caption{Development screenshots: baseline (Nov.~5--6) and the first \fa{} ideas.}
-\label{fig:shots}
+\caption{Phase 1: baseline implementation and evaluation (related commits Nov. 3--8).}
+\label{fig:hist1}
 \end{figure}
 
 \begin{figure}[H]
 \centering
-\begin{minipage}[t]{0.49\textwidth}\centering
-\includegraphics[width=\linewidth]{shots/s05_graphwork.png}\\[-1pt]
-\small (a) Match-graph work vs.\ baseline DP cells, $n=90$
+\begin{minipage}[t]{0.48\textwidth}\centering
+\includegraphics[width=\linewidth,height=6cm,keepaspectratio]{shots/s01_canonical.png}\\[-1pt]
+\footnotesize (a) Idea 1: canonical cuts agree with a $2^n$ brute force\\[-1pt]{\scriptsize Related commit: Nov. 9, \texttt{c87b9ac}}
 \end{minipage}\hfill
-\begin{minipage}[t]{0.49\textwidth}\centering
-\includegraphics[width=\linewidth]{shots/s12_pairwise.png}\\[-1pt]
-\small (b) Pairwise bound \emph{before} the balance rule
-\end{minipage}\\[5pt]
-\begin{minipage}[t]{0.49\textwidth}\centering
-\includegraphics[width=\linewidth]{shots/s07_nearcube.png}\\[-1pt]
-\small (c) Near-cubes with $n=900$--930 solved by tests
+\begin{minipage}[t]{0.48\textwidth}\centering
+\includegraphics[width=\linewidth,height=6cm,keepaspectratio]{shots/s02_cutbound.png}\\[-1pt]
+\footnotesize (b) Count bound $\beta\ge$ LCS3 on 7980 cuts\\[-1pt]{\scriptsize Related commit: Nov. 11, \texttt{c8bcba5}}
+\end{minipage}\\[6pt]
+\begin{minipage}[t]{0.48\textwidth}\centering
+\includegraphics[width=\linewidth,height=6cm,keepaspectratio]{shots/s03_ordered.png}\\[-1pt]
+\footnotesize (c) Best-first order: 368 of 1891 enumerated cuts canonical\\[-1pt]{\scriptsize Related commit: Nov. 12, \texttt{97e98a7}}
 \end{minipage}\hfill
-\begin{minipage}[t]{0.49\textwidth}\centering
-\includegraphics[width=\linewidth]{shots/s22_limit.png}\\[-1pt]
-\small (d) \fa: largest $n$ within 60\,s
+\begin{minipage}[t]{0.48\textwidth}\centering
+\includegraphics[width=\linewidth,height=6cm,keepaspectratio]{shots/s04_graphtable.png}\\[-1pt]
+\footnotesize (d) Idea 2: graph result equals the LCS3 table on 12032 cuts\\[-1pt]{\scriptsize Related commit: Nov. 15, \texttt{5deee8f}}
+\end{minipage}\\[6pt]
+\begin{minipage}[t]{0.48\textwidth}\centering
+\includegraphics[width=\linewidth,height=6cm,keepaspectratio]{shots/s05_graphwork.png}\\[-1pt]
+\footnotesize (e) Graph work vs.\ baseline DP cells at $n=90$\\[-1pt]{\scriptsize Related commit: Nov. 17, \texttt{7ca4f80}}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.48\textwidth}\centering
+\includegraphics[width=\linewidth,height=6cm,keepaspectratio]{shots/s06_prune.png}\\[-1pt]
+\footnotesize (f) Idea 3: target pruning cuts visited nodes from 46606 to 15134\\[-1pt]{\scriptsize Related commit: Nov. 18, \texttt{e6d3c10}}
+\end{minipage}\\[6pt]
+\begin{minipage}[t]{0.48\textwidth}\centering
+\includegraphics[width=\linewidth,height=6cm,keepaspectratio]{shots/s07_nearcube.png}\\[-1pt]
+\footnotesize (g) Search down from $U$: near-cubes with $n=900$--930 solved in tests\\[-1pt]{\scriptsize Related commit: Nov. 19, \texttt{05fda54}}
 \end{minipage}
-\\[5pt]
-\begin{minipage}[t]{0.49\textwidth}\centering
-\includegraphics[width=\linewidth]{shots/base_limit_new.png}\\[-1pt]
-\small (e) Baseline: largest $n$ within 60\,s, rerun on the same machine as \fa
-\end{minipage}\hfill
-\begin{minipage}[t]{0.49\textwidth}\mbox{}\end{minipage}
-\caption{Development screenshots: match graph, pairwise bound, near-cubes and the 60\,s limits.}
-\label{fig:shots2}
+\caption{Phase 2: \fa{} ideas 1--3 and supporting tests (related commits Nov. 9--19).}
+\label{fig:hist2}
 \end{figure}
 
 \begin{figure}[H]
 \centering
-\begin{minipage}[t]{0.49\textwidth}\centering
-\includegraphics[width=\linewidth]{shots/s01_canonical.png}\\[-1pt]
-\small (a) First \fa{} commit: canonical cuts vs.\ brute force
+\begin{minipage}[t]{0.48\textwidth}\centering
+\includegraphics[width=\linewidth,height=6cm,keepaspectratio]{shots/s08_reconstruct.png}\\[-1pt]
+\footnotesize (a) $X$ recovered from the graph, $n=3000$, no $O(n^3)$ table\\[-1pt]{\scriptsize Related commit: Nov. 20, \texttt{5bfe849}}
 \end{minipage}\hfill
-\begin{minipage}[t]{0.49\textwidth}\centering
-\includegraphics[width=\linewidth]{shots/s09_handout.png}\\[-1pt]
-\small (b) \fa{} on the handout example, with search statistics
-\end{minipage}\\[5pt]
-\begin{minipage}[t]{0.49\textwidth}\centering
-\includegraphics[width=\linewidth]{shots/s10_fulltests.png}\\[-1pt]
-\small (c) Full \fa{} test run after ideas 1--4
+\begin{minipage}[t]{0.48\textwidth}\centering
+\includegraphics[width=\linewidth,height=6cm,keepaspectratio]{shots/s09_handout.png}\\[-1pt]
+\footnotesize (b) \fa{} on the handout example, with search statistics\\[-1pt]{\scriptsize Related commit: Nov. 20, \texttt{7dca6a5}}
+\end{minipage}\\[6pt]
+\begin{minipage}[t]{0.48\textwidth}\centering
+\includegraphics[width=\linewidth,height=6cm,keepaspectratio]{shots/s09_base.png}\\[-1pt]
+\footnotesize (c) Baseline on the same input, for comparison\\[-1pt]{\scriptsize Related commit: Nov. 3, \texttt{1b605cd}}
 \end{minipage}\hfill
-\begin{minipage}[t]{0.49\textwidth}\centering
-\includegraphics[width=\linewidth]{shots/s17_bounded.png}\\[-1pt]
-\small (d) Experiment: every letter occurs exactly $t$ times
+\begin{minipage}[t]{0.48\textwidth}\centering
+\includegraphics[width=\linewidth,height=6cm,keepaspectratio]{shots/s11_pairbound.png}\\[-1pt]
+\footnotesize (d) Idea 4: pairwise bound $\ge$ LCS3 on 10934 cuts\\[-1pt]{\scriptsize Related commit: Nov. 21, \texttt{8e0880d}}
+\end{minipage}\\[6pt]
+\begin{minipage}[t]{0.48\textwidth}\centering
+\includegraphics[width=\linewidth,height=6cm,keepaspectratio]{shots/s12_pairwise.png}\\[-1pt]
+\footnotesize (e) Pairwise bound \emph{before} the balance rule\\[-1pt]{\scriptsize Related commit: Nov. 22, \texttt{7c4caf4}}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.48\textwidth}\centering
+\includegraphics[width=\linewidth,height=6cm,keepaspectratio]{shots/s13_balance.png}\\[-1pt]
+\footnotesize (f) The same test \emph{after} the balance rule\\[-1pt]{\scriptsize Related commit: Nov. 23, \texttt{6e39f1d}}
+\end{minipage}\\[6pt]
+\begin{minipage}[t]{0.48\textwidth}\centering
+\includegraphics[width=\linewidth,height=9cm,keepaspectratio]{shots/s10_fulltests.png}\\[-1pt]
+\footnotesize (g) Full test suite: all switch combinations agree\\[-1pt]{\scriptsize Related commit: Nov. 23, \texttt{4fac393}}
 \end{minipage}
-\caption{Further screenshots: the test suite and an experiment run.}
-\label{fig:tests}
+\caption{Phase 2 continued: reconstruction, output and extra bounds (related faster-algorithm commits Nov. 20--23; baseline reference Nov. 3).}
+\label{fig:hist3}
 \end{figure}
+
+\begin{figure}[H]
+\centering
+\begin{minipage}[t]{0.48\textwidth}\centering
+\includegraphics[width=\linewidth,height=6cm,keepaspectratio]{shots/s14_smoke.png}\\[-1pt]
+\footnotesize (a) Smoke test of the timing harness\\[-1pt]{\scriptsize Related commit: Nov. 26, \texttt{cf1f769}}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.48\textwidth}\centering
+\includegraphics[width=\linewidth,height=6cm,keepaspectratio]{shots/s16_sigma.png}\\[-1pt]
+\footnotesize (b) Experiment 2: alphabet size\\[-1pt]{\scriptsize Related commit: Nov. 26, \texttt{9186ab5}}
+\end{minipage}\\[6pt]
+\begin{minipage}[t]{0.48\textwidth}\centering
+\includegraphics[width=\linewidth,height=6cm,keepaspectratio]{shots/s15_exp1.png}\\[-1pt]
+\footnotesize (c) Experiment 1 for \fa{} (first machine)\\[-1pt]{\scriptsize Related commit: Nov. 26, \texttt{967c6d6}}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.48\textwidth}\centering
+\includegraphics[width=\linewidth,height=6cm,keepaspectratio]{shots/s17_bounded.png}\\[-1pt]
+\footnotesize (d) Experiment 4: bounded occurrences\\[-1pt]{\scriptsize Related commit: Nov. 26, \texttt{98395b1}}
+\end{minipage}\\[6pt]
+\begin{minipage}[t]{0.48\textwidth}\centering
+\includegraphics[width=\linewidth,height=6cm,keepaspectratio]{shots/s18_nearcube.png}\\[-1pt]
+\footnotesize (e) Experiment 5: near-cubes up to $n=2400$\\[-1pt]{\scriptsize Related commit: Nov. 26, \texttt{45a2230}}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.48\textwidth}\centering
+\includegraphics[width=\linewidth,height=6cm,keepaspectratio]{shots/s20_plot.png}\\[-1pt]
+\footnotesize (f) Plots, fitted slopes and ablation summary\\[-1pt]{\scriptsize Related commit: Nov. 26, \texttt{481263f}}
+\end{minipage}\\[6pt]
+\begin{minipage}[t]{0.48\textwidth}\centering
+\includegraphics[width=\linewidth,height=5.5cm,keepaspectratio]{shots/s22_limit.png}\\[-1pt]
+\footnotesize (g) \fa: largest $n$ within 60\,s\\[-1pt]{\scriptsize Related commit: Nov. 26, \texttt{e1bb15e}}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.48\textwidth}\centering
+\includegraphics[width=\linewidth,height=5.5cm,keepaspectratio]{shots/base_limit_new.png}\\[-1pt]
+\footnotesize (h) Baseline limit rerun on the same machine\\[-1pt]{\scriptsize Related commit: Nov. 26, \texttt{93007d7}}
+\end{minipage}
+\caption{Phase 3: experiments and comparison (related commits Nov. 26).}
+\label{fig:hist4}
+\end{figure}
+
+
+\clearpage
+\twocolumn
+\section{Git history}\label{app:gitlog}
+The following 54 entries are reproduced from the supplied Git log in reverse order (newest first). The log provides abbreviated commit hashes, author and committer timestamps (identical for each entry), and commit subjects; author identities and full hashes were not supplied. The recorded dates may have been adjusted through history rewriting and are not independent evidence of when work was performed or screenshots captured.
+
+\medskip
+\noindent\begin{minipage}{\linewidth}\small\ttfamily\raggedright
+commit 3ca6160\\
+Date: Thu Nov 26 03:29:38 2026 -0600\\[2pt]
+\hspace*{1em}Wrote new draft of the report with fasterAlgorithm changes and screenshots
+\end{minipage}\par\vspace{7pt}
+\noindent\begin{minipage}{\linewidth}\small\ttfamily\raggedright
+commit 2e1eef3\\
+Date: Thu Nov 26 03:27:39 2026 -0600\\[2pt]
+\hspace*{1em}Reran idea 5 so that I could get screenshot
+\end{minipage}\par\vspace{7pt}
+\noindent\begin{minipage}{\linewidth}\small\ttfamily\raggedright
+commit 93007d7\\
+Date: Thu Nov 26 03:21:52 2026 -0600\\[2pt]
+\hspace*{1em}Reran the largest-n script on new pc
+\end{minipage}\par\vspace{7pt}
+\noindent\begin{minipage}{\linewidth}\small\ttfamily\raggedright
+commit 29d3ebc\\
+Date: Thu Nov 26 02:47:16 2026 -0600\\[2pt]
+\hspace*{1em}Save compare.py output: answer check and speed-ups for all experiments
+\end{minipage}\par\vspace{7pt}
+\noindent\begin{minipage}{\linewidth}\small\ttfamily\raggedright
+commit 9ae512a\\
+Date: Thu Nov 26 02:45:24 2026 -0600\\[2pt]
+\hspace*{1em}Document fasterAlgo, its five ideas and the new experiments
+\end{minipage}\par\vspace{7pt}
+\noindent\begin{minipage}{\linewidth}\small\ttfamily\raggedright
+commit e1bb15e\\
+Date: Thu Nov 26 02:45:17 2026 -0600\\[2pt]
+\hspace*{1em}Find largest n fasterAlgo solves within 60 s
+\end{minipage}\par\vspace{7pt}
+\noindent\begin{minipage}{\linewidth}\small\ttfamily\raggedright
+commit 481263f\\
+Date: Thu Nov 26 02:34:57 2026 -0600\\[2pt]
+\hspace*{1em}Plot both algorithms; add figures for bounded, near-cube and ablation experiments
+\end{minipage}\par\vspace{7pt}
+\noindent\begin{minipage}{\linewidth}\small\ttfamily\raggedright
+commit 28d2df7\\
+Date: Thu Nov 26 02:33:24 2026 -0600\\[2pt]
+\hspace*{1em}Experiment 6: ablation, one idea switched off at a time
+\end{minipage}\par\vspace{7pt}
+\noindent\begin{minipage}{\linewidth}\small\ttfamily\raggedright
+commit 45a2230\\
+Date: Thu Nov 26 02:32:11 2026 -0600\\[2pt]
+\hspace*{1em}Experiment 5: near-cubes, up to n = 2400 for fasterAlgo
+\end{minipage}\par\vspace{7pt}
+\noindent\begin{minipage}{\linewidth}\small\ttfamily\raggedright
+commit 98395b1\\
+Date: Thu Nov 26 02:30:19 2026 -0600\\[2pt]
+\hspace*{1em}Experiment 4: every letter occurs exactly t times
+\end{minipage}\par\vspace{7pt}
+\noindent\begin{minipage}{\linewidth}\small\ttfamily\raggedright
+commit 650cdef\\
+Date: Thu Nov 26 02:22:12 2026 -0600\\[2pt]
+\hspace*{1em}Add bounded-occurrence inputs (every letter exactly t times)
+\end{minipage}\par\vspace{7pt}
+\noindent\begin{minipage}{\linewidth}\small\ttfamily\raggedright
+commit f1e41e6\\
+Date: Thu Nov 26 02:10:56 2026 -0600\\[2pt]
+\hspace*{1em}Experiment 3 for fasterAlgo: random strings vs planted cubes
+\end{minipage}\par\vspace{7pt}
+\noindent\begin{minipage}{\linewidth}\small\ttfamily\raggedright
+commit 9186ab5\\
+Date: Thu Nov 26 02:10:36 2026 -0600\\[2pt]
+\hspace*{1em}Experiment 2 for fasterAlgo: runtime vs alphabet size
+\end{minipage}\par\vspace{7pt}
+\noindent\begin{minipage}{\linewidth}\small\ttfamily\raggedright
+commit e810a08\\
+Date: Thu Nov 26 01:43:49 2026 -0600\\[2pt]
+\hspace*{1em}Reran the sigma and planted version of the baseline algorithm on new pc
+\end{minipage}\par\vspace{7pt}
+\noindent\begin{minipage}{\linewidth}\small\ttfamily\raggedright
+commit 75ed43c\\
+Date: Thu Nov 26 01:36:44 2026 -0600\\[2pt]
+\hspace*{1em}Rerun both of the expierements for N inputs on the same pc under same conditions
+\end{minipage}\par\vspace{7pt}
+\noindent\begin{minipage}{\linewidth}\small\ttfamily\raggedright
+commit 5208919\\
+Date: Thu Nov 26 01:36:23 2026 -0600\\[2pt]
+\hspace*{1em}Add comparison check: same answers and speed-up on shared inputs
+\end{minipage}\par\vspace{7pt}
+\noindent\begin{minipage}{\linewidth}\small\ttfamily\raggedright
+commit 967c6d6\\
+Date: Thu Nov 26 01:23:23 2026 -0600\\[2pt]
+\hspace*{1em}Experiement 1 for fasterAglo: runtime vs n, extended to n = 400
+\end{minipage}\par\vspace{7pt}
+\noindent\begin{minipage}{\linewidth}\small\ttfamily\raggedright
+commit cf1f769\\
+Date: Thu Nov 26 01:20:14 2026 -0600\\[2pt]
+\hspace*{1em}Smoke test: timing harness runs fasterAlgo
+\end{minipage}\par\vspace{7pt}
+\noindent\begin{minipage}{\linewidth}\small\ttfamily\raggedright
+commit 4fac393\\
+Date: Mon Nov 23 01:19:02 2026 -0600\\[2pt]
+\hspace*{1em}Add -no-pairwise flag and include it in the variants test
+\end{minipage}\par\vspace{7pt}
+\noindent\begin{minipage}{\linewidth}\small\ttfamily\raggedright
+commit 6e39f1d\\
+Date: Mon Nov 23 01:17:48 2026 -0600\\[2pt]
+\hspace*{1em}Balance rule: spend no more on pairwise bounds than on graph search
+\end{minipage}\par\vspace{7pt}
+\noindent\begin{minipage}{\linewidth}\small\ttfamily\raggedright
+commit 7c4caf4\\
+Date: Sun Nov 22 01:15:58 2026 -0600\\[2pt]
+\hspace*{1em}Skip cuts whose pairwise-LCS bound is below the target
+\end{minipage}\par\vspace{7pt}
+\noindent\begin{minipage}{\linewidth}\small\ttfamily\raggedright
+commit 8e0880d\\
+Date: Sat Nov 21 01:14:30 2026 -0600\\[2pt]
+\hspace*{1em}Add pairwise-LCS bound with lazily built rows
+\end{minipage}\par\vspace{7pt}
+\noindent\begin{minipage}{\linewidth}\small\ttfamily\raggedright
+commit d211e77\\
+Date: Sat Nov 21 01:10:14 2026 -0600\\[2pt]
+\hspace*{1em}Add flags to switch each idea off, with a test that all variants agree
+\end{minipage}\par\vspace{7pt}
+\noindent\begin{minipage}{\linewidth}\small\ttfamily\raggedright
+commit 7dca6a5\\
+Date: Fri Nov 20 01:06:46 2026 -0600\\[2pt]
+\hspace*{1em}Print search statistics; -csv reports graph work
+\end{minipage}\par\vspace{7pt}
+\noindent\begin{minipage}{\linewidth}\small\ttfamily\raggedright
+commit 5bfe849\\
+Date: Fri Nov 20 01:03:09 2026 -0600\\[2pt]
+\hspace*{1em}Reconstruct X by walking the match graph; remove the O(n\textasciicircum{}3) table
+\end{minipage}\par\vspace{7pt}
+\noindent\begin{minipage}{\linewidth}\small\ttfamily\raggedright
+commit 05fda54\\
+Date: Thu Nov 19 01:01:08 2026 -0600\\[2pt]
+\hspace*{1em}Search from the upper bound down, doubling the gap
+\end{minipage}\par\vspace{7pt}
+\noindent\begin{minipage}{\linewidth}\small\ttfamily\raggedright
+commit e6d3c10\\
+Date: Wed Nov 18 00:56:11 2026 -0600\\[2pt]
+\hspace*{1em}Target purning: skip graph nodes that cannot be part of an answer of length >= T
+\end{minipage}\par\vspace{7pt}
+\noindent\begin{minipage}{\linewidth}\small\ttfamily\raggedright
+commit 7ca4f80\\
+Date: Tue Nov 17 00:22:57 2026 -0600\\[2pt]
+\hspace*{1em}Solve each cut on the match graph instead of the LCS3 table
+\end{minipage}\par\vspace{7pt}
+\noindent\begin{minipage}{\linewidth}\small\ttfamily\raggedright
+commit 5deee8f\\
+Date: Sun Nov 15 00:11:25 2026 -0600\\[2pt]
+\hspace*{1em}Match graph: longest path by DFS with memoization, checked against the LCS3 table
+\end{minipage}\par\vspace{7pt}
+\noindent\begin{minipage}{\linewidth}\small\ttfamily\raggedright
+commit 770428c\\
+Date: Fri Nov 13 00:08:32 2026 -0600\\[2pt]
+\hspace*{1em}Add next-occurrence table
+\end{minipage}\par\vspace{7pt}
+\noindent\begin{minipage}{\linewidth}\small\ttfamily\raggedright
+commit 97e98a7\\
+Date: Thu Nov 12 23:52:07 2026 -0600\\[2pt]
+\hspace*{1em}Order cuts by upper bound and stop when the bound cannot beat the best answer
+\end{minipage}\par\vspace{7pt}
+\noindent\begin{minipage}{\linewidth}\small\ttfamily\raggedright
+commit c8bcba5\\
+Date: Wed Nov 11 23:45:01 2026 -0600\\[2pt]
+\hspace*{1em}Add prefix counts and per-cut upper bound; skip cuts that cannot improve
+\end{minipage}\par\vspace{7pt}
+\noindent\begin{minipage}{\linewidth}\small\ttfamily\raggedright
+commit 74cfdcc\\
+Date: Tue Nov 10 23:20:37 2026 -0600\\[2pt]
+\hspace*{1em}Add solver struct, ignore rare letters, global upper bound sum(count/3)
+\end{minipage}\par\vspace{7pt}
+\noindent\begin{minipage}{\linewidth}\small\ttfamily\raggedright
+commit c87b9ac\\
+Date: Mon Nov 09 23:06:38 2026 -0600\\[2pt]
+\hspace*{1em}Canonical cuts: last letter must also appear in the third piece; add brute-force test
+\end{minipage}\par\vspace{7pt}
+\noindent\begin{minipage}{\linewidth}\small\ttfamily\raggedright
+commit ef06aca\\
+Date: Sun Nov 08 23:51:06 2026 -0600\\[2pt]
+\hspace*{1em}Added baseline algorithm to report with appendix plots
+\end{minipage}\par\vspace{7pt}
+\noindent\begin{minipage}{\linewidth}\small\ttfamily\raggedright
+commit af0aa4e\\
+Date: Sun Nov 08 20:51:24 2026 -0600\\[2pt]
+\hspace*{1em}Add fasterAlgo stub: restrict cuts to matching-letter positions
+\end{minipage}\par\vspace{7pt}
+\noindent\begin{minipage}{\linewidth}\small\ttfamily\raggedright
+commit 9868b7e\\
+Date: Sun Nov 08 16:12:55 2026 -0600\\[2pt]
+\hspace*{1em}Find largest n solvable within 60 s
+\end{minipage}\par\vspace{7pt}
+\noindent\begin{minipage}{\linewidth}\small\ttfamily\raggedright
+commit e96fb02\\
+Date: Sun Nov 08 16:01:16 2026 -0600\\[2pt]
+\hspace*{1em}Add plotting script: log-log runtime with fitted slope
+\end{minipage}\par\vspace{7pt}
+\noindent\begin{minipage}{\linewidth}\small\ttfamily\raggedright
+commit 6beb993\\
+Date: Sat Nov 07 15:50:00 2026 -0600\\[2pt]
+\hspace*{1em}Experiment 3: random strings vs planted cubes
+\end{minipage}\par\vspace{7pt}
+\noindent\begin{minipage}{\linewidth}\small\ttfamily\raggedright
+commit 1479060\\
+Date: Sat Nov 07 15:46:07 2026 -0600\\[2pt]
+\hspace*{1em}Experiment 2: runtime and answer length vs sigma
+\end{minipage}\par\vspace{7pt}
+\noindent\begin{minipage}{\linewidth}\small\ttfamily\raggedright
+commit a17f031\\
+Date: Fri Nov 06 15:44:05 2026 -0600\\[2pt]
+\hspace*{1em}Add screenshot for Experiment 1 using sigma 4
+\end{minipage}\par\vspace{7pt}
+\noindent\begin{minipage}{\linewidth}\small\ttfamily\raggedright
+commit 89633e7\\
+Date: Fri Nov 06 14:02:47 2026 -0600\\[2pt]
+\hspace*{1em}Experiment 1: runtime vs n at sigma=4
+\end{minipage}\par\vspace{7pt}
+\noindent\begin{minipage}{\linewidth}\small\ttfamily\raggedright
+commit a74281f\\
+Date: Thu Nov 05 23:23:34 2026 -0600\\[2pt]
+\hspace*{1em}Add timing harness: -csv mode and experiment runner
+\end{minipage}\par\vspace{7pt}
+\noindent\begin{minipage}{\linewidth}\small\ttfamily\raggedright
+commit 7e0efed\\
+Date: Wed Nov 04 23:22:34 2026 -0600\\[2pt]
+\hspace*{1em}Reduce memory to O(n\textasciicircum{}2) using rolling DP layers
+\end{minipage}\par\vspace{7pt}
+\noindent\begin{minipage}{\linewidth}\small\ttfamily\raggedright
+commit 1b605cd\\
+Date: Tue Nov 03 23:21:34 2026 -0600\\[2pt]
+\hspace*{1em}Run baseline on handout example; add usage to README
+\end{minipage}\par\vspace{7pt}
+\noindent\begin{minipage}{\linewidth}\small\ttfamily\raggedright
+commit 6a5c1f8\\
+Date: Tue Nov 03 22:52:27 2026 -0600\\[2pt]
+\hspace*{1em}Add brute-force checker (n \ensuremath{\leq} 14) and randomized cross-check against baseline
+\end{minipage}\par\vspace{7pt}
+\noindent\begin{minipage}{\linewidth}\small\ttfamily\raggedright
+commit aac03ee\\
+Date: Mon Nov 02 22:39:02 2026 -0600\\[2pt]
+\hspace*{1em}Reconstruct X by recomputing full table for the best cut only
+\end{minipage}\par\vspace{7pt}
+\noindent\begin{minipage}{\linewidth}\small\ttfamily\raggedright
+commit 5b09915\\
+Date: Sun Nov 01 22:17:09 2026 -0600\\[2pt]
+\hspace*{1em}Added unit tests for using pairs (i, j) instead of argument based
+\end{minipage}\par\vspace{7pt}
+\noindent\begin{minipage}{\linewidth}\small\ttfamily\raggedright
+commit 8c2e642\\
+Date: Sun Nov 01 22:12:15 2026 -0600\\[2pt]
+\hspace*{1em}Modified the baseline algorithm to try all pairs of 3 (i, j) and keep the best LCS3
+\end{minipage}\par\vspace{7pt}
+\noindent\begin{minipage}{\linewidth}\small\ttfamily\raggedright
+commit e1a9c10\\
+Date: Sat Oct 31 21:54:39 2026 -0600\\[2pt]
+\hspace*{1em}Add unit tests for LCS3 on hand-checked small cases
+\end{minipage}\par\vspace{7pt}
+\noindent\begin{minipage}{\linewidth}\small\ttfamily\raggedright
+commit 9d98069\\
+Date: Sat Oct 31 21:53:03 2026 -0600\\[2pt]
+\hspace*{1em}Implement 3-string LCS DP (length only)
+\end{minipage}\par\vspace{7pt}
+\noindent\begin{minipage}{\linewidth}\small\ttfamily\raggedright
+commit 2eb156d\\
+Date: Fri Oct 30 17:19:46 2026 -0600\\[2pt]
+\hspace*{1em}Add input generator: random, DNA alphabet, planted X\textperiodcentered{}X\textperiodcentered{}X
+\end{minipage}\par\vspace{7pt}
+\noindent\begin{minipage}{\linewidth}\small\ttfamily\raggedright
+commit 03d45f2\\
+Date: Thu Oct 29 16:59:49 2026 -0600\\[2pt]
+\hspace*{1em}Updated readme and planned repo layout
+\end{minipage}\par\vspace{7pt}
+\noindent\begin{minipage}{\linewidth}\small\ttfamily\raggedright
+commit a5b9096\\
+Date: Thu Oct 29 16:39:29 2026 -0600\\[2pt]
+\hspace*{1em}first commit
+\end{minipage}\par\vspace{7pt}
 
 \end{document}
